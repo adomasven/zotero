@@ -670,8 +670,8 @@ Zotero.Search.prototype.getConditionTree = function () {
 			group.level = operator;
 		}
 		// Legacy top-level noChildren means item level when no explicit resultLevel is set
-		else if (condition == 'noChildren' && operator == 'true' && group == root) {
-			if (!root.level) {
+		else if (condition == 'noChildren' && group == root) {
+			if (operator == 'true' && !root.level) {
 				root.level = 'item';
 			}
 		}
