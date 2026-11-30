@@ -2348,6 +2348,14 @@ describe("Zotero.Search", function () {
 			s.addCondition('noChildren', 'true');
 			assert.equal(s.getResultLevel(), 'any');
 			assert.equal(s.getConditionTree().level, 'item');
+			
+			// Unchecked, it's neither a level nor a condition
+			s = new Zotero.Search();
+			s.addCondition('title', 'contains', 'test');
+			s.addCondition('noChildren', 'false');
+			let tree = s.getConditionTree();
+			assert.isUndefined(tree.level);
+			assert.deepEqual(tree.children, [{ condition: 'title', operator: 'contains', value: 'test' }]);
 		});
 
 		it("should extract a single child-type pin with extractResultLevel()", function () {
