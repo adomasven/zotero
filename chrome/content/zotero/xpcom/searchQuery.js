@@ -1490,7 +1490,7 @@ Zotero.SearchQuery = new function () {
 		search.addCondition('resultLevel', resultLevel);
 		// Free text is joined to the clauses with "all", so an "any" query
 		// becomes a group rather than something the text is OR'd into
-		this.addToSearch(search, text && tree.joinMode === 'any'
+		search.addConditionTree(text && tree.joinMode === 'any'
 			? { joinMode: 'all', children: [tree] }
 			: tree);
 		if (text) {
@@ -1505,16 +1505,6 @@ Zotero.SearchQuery = new function () {
 			}
 		}
 		return search;
-	};
-
-	/**
-	 * Add a parsed query's conditions to a search.
-	 *
-	 * @param {Zotero.Search} search
-	 * @param {Object} tree - From parse()
-	 */
-	this.addToSearch = function (search, tree) {
-		search.addConditionTree(tree);
 	};
 
 	// Read a bare or quoted word, returning where it ends
