@@ -637,22 +637,20 @@ Zotero.Search.prototype.getConditionTree = function () {
 			stack.push(child);
 		}
 		else if (condition == 'groupEnd') {
-			if (stack.length > 1) {
-				let closed = stack.pop();
-				let parent = stack[stack.length - 1];
-				// A condition on a child is saved as a group of one at the child's level
-				// without a joinMode
-				if (closed.level && !closed.joinMode
-						&& closed.children.length == 1 && !closed.children[0].children
-						&& !closed.children[0].level) {
-					parent.children[parent.children.length - 1] = {
-						...closed.children[0],
-						level: closed.level,
-					};
-				}
-				else if (!closed.joinMode) {
-					closed.joinMode = 'all';
-				}
+			let closed = stack.pop();
+			let parent = stack[stack.length - 1];
+			// A condition on a child is saved as a group of one at the child's level
+			// without a joinMode
+			if (closed.level && !closed.joinMode
+					&& closed.children.length == 1 && !closed.children[0].children
+					&& !closed.children[0].level) {
+				parent.children[parent.children.length - 1] = {
+					...closed.children[0],
+					level: closed.level,
+				};
+			}
+			else if (!closed.joinMode) {
+				closed.joinMode = 'all';
 			}
 		}
 		else if (condition == 'joinMode') {
@@ -675,7 +673,7 @@ Zotero.Search.prototype.getConditionTree = function () {
 				root.level = 'item';
 			}
 		}
-		else if (group == root && Zotero.SearchConditions.get(condition)?.option) {
+		else if (group == root && Zotero.SearchConditions.get(condition).option) {
 			root.options.push({ condition, operator, value });
 		}
 		else {
@@ -684,12 +682,6 @@ Zotero.Search.prototype.getConditionTree = function () {
 				leaf.mode = mode;
 			}
 			group.children.push(leaf);
-		}
-	}
-	while (stack.length > 1) {
-		let unclosed = stack.pop();
-		if (!unclosed.joinMode) {
-			unclosed.joinMode = 'all';
 		}
 	}
 	return root;
@@ -702,9 +694,6 @@ Zotero.Search.prototype.getConditionTree = function () {
  * @param {Object} tree - { joinMode, level, children, options }
  */
 Zotero.Search.prototype.addConditionTree = function (tree) {
-	if (!tree) {
-		return;
-	}
 	if (tree.level) {
 		this.addCondition('resultLevel', tree.level);
 	}
@@ -719,7 +708,7 @@ Zotero.Search.prototype.addConditionTree = function (tree) {
 			if (node.level) {
 				this.addCondition('resultLevel', node.level);
 			}
-			this.addCondition('joinMode', node.joinMode || 'all');
+			this.addCondition('joinMode', node.joinMode);
 			for (let child of node.children) {
 				addNode(child);
 			}
@@ -738,7 +727,7 @@ Zotero.Search.prototype.addConditionTree = function (tree) {
 		}
 		this.addCondition(condition, node.operator, node.value);
 	};
-	for (let child of tree.children || []) {
+	for (let child of tree.children) {
 		addNode(child);
 	}
 	for (let option of tree.options || []) {

@@ -930,7 +930,7 @@ describe("Zotero.SearchQuery", function () {
 		});
 	});
 
-	describe("#addToSearch()", function () {
+	describe("Zotero.Search#addConditionTree() with a parsed query", function () {
 		it("should build a search that matches the right items", async function () {
 			let match = await createDataObject('item', {
 				itemType: 'book',
@@ -951,7 +951,7 @@ describe("Zotero.SearchQuery", function () {
 			let { tree } = Zotero.SearchQuery.parse('by:smith and (tag:methodology or tag:missing)');
 			let search = new Zotero.Search();
 			search.libraryID = Zotero.Libraries.userLibraryID;
-			Zotero.SearchQuery.addToSearch(search, tree);
+			search.addConditionTree(tree);
 			let ids = await search.search();
 
 			assert.include(ids, match.id);
