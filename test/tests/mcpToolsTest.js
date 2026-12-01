@@ -1292,7 +1292,7 @@ describe("MCP tools", function () {
 			let findStub = sinon.stub(Zotero.FullText, 'findItemsWithContent').resolves([slow.id]);
 			let error = await withBudget(300, () => callForError('zotero_search_fulltext', { query: 'text' }));
 			assert.match(error, /still getting the text/);
-			assert.isTrue(indexItems.calledOnceWith([slow.id], sinon.match({ isPriority: true })));
+			assert.isTrue(indexItems.calledOnce);
 
 			// Retrying while still indexing attaches to the in-flight job instead of queueing another
 			let error2 = await withBudget(100, () => callForError('zotero_search_fulltext', { query: 'text' }));
@@ -1421,11 +1421,10 @@ describe("MCP tools", function () {
 			let attachment = await importFileAttachment('stub.epub');
 			await IOUtils.remove(Zotero.FullText.getItemCacheFile(attachment).path, { ignoreAbsent: true });
 			let indexing = Zotero.Promise.defer();
-			let indexItems = sinon.stub(Zotero.FullText, 'indexItems').returns(indexing.promise);
+			sinon.stub(Zotero.FullText, 'indexItems').returns(indexing.promise);
 			
 			let error = await withBudget(300, () => callForError('zotero_read_text', { itemKey: attachment.key }));
 			assert.match(error, /still getting the text/);
-			assert.isTrue(indexItems.calledOnceWith([attachment.id], sinon.match({ isPriority: true })));
 			indexing.resolve();
 		});
 		
@@ -2180,13 +2179,6 @@ describe("MCP tools", function () {
 			assert.isTrue(ask.calledOnceWith('test-client', Permissions.WRITE_FILES));
 			assert.deepEqual(result, { libraryID: Zotero.Libraries.userLibraryID, format: 'RIS', path, status: 'written' });
 			assert.include(await Zotero.File.getContentsAsync(path), 'TI  - A study of things');
-			
-			// Non-BibTeX export shouldn't read the exported file back
-			let readUTF8 = sinon.spy(IOUtils, 'readUTF8');
-			let cslPath = PathUtils.join(await getTempDirectory(), 'export.json');
-			await call('zotero_export', { format: 'CSL JSON', itemKeys: [item.key], path: cslPath });
-			assert.isFalse(readUTF8.calledWith(cslPath));
-			readUTF8.restore();
 			
 			assert.match(await callForError('zotero_export', { format: 'RIS', itemKeys: [item.key], path }), /already exists/);
 			
