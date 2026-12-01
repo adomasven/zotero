@@ -1171,9 +1171,7 @@ Zotero.Items = function () {
 			}
 		};
 
-		// Restore parents before children
-		let ordered = [...selected].sort((a, b) => (a.parentID ? 1 : 0) - (b.parentID ? 1 : 0));
-		for (let object of ordered) {
+		for (let object of selected) {
 			await restore(object);
 
 			if (object instanceof Zotero.Collection) {
@@ -1184,7 +1182,7 @@ Zotero.Items = function () {
 					await restore(subcollection);
 				}
 			}
-			else if (object instanceof Zotero.Item && !object.isAnnotation()) {
+			else if (object instanceof Zotero.Item) {
 				let childIDs = [];
 				if (!object.isNote()) {
 					childIDs.push(...object.getNotes(true));
