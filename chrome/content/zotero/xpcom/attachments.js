@@ -87,8 +87,7 @@ Zotero.Attachments = new function () {
 		
 		if (!fileBaseName && options.autoRename && parentItemID) {
 			let parentItem = await Zotero.Items.getAsync(parentItemID);
-			if (parentItem
-					&& this.shouldAutoRenameFile(false, parentItem.libraryID)
+			if (this.shouldAutoRenameFile(false, parentItem.libraryID)
 					&& !parentItem.numNonHTMLFileAttachments()) {
 				fileBaseName = await this.getRenamedFileBaseNameIfAllowedType(parentItem, path);
 			}
@@ -191,10 +190,9 @@ Zotero.Attachments = new function () {
 	 * @param {Integer[]|String[]} [options.parentItemID] - Parent item to add item to
 	 * @param {String} [options.title]
 	 * @param {Integer[]} [options.collections] - Collection keys or ids to add new item to
-	 * @param {String} [options.fileBaseName] - Rename linked file on disk to this base name
 	 * @param {Boolean} [options.autoRename] - Automatically rename the linked file on disk if
 	 *     enabled by prefs, the parent has no other non-HTML file attachments, and the type is
-	 *     allowed (ignored if fileBaseName is given)
+	 *     allowed
 	 * @param {String} [options.contentType] - Content type
 	 * @param {String} [options.charset] - Character set
 	 * @param {Object} [options.saveOptions] - Options to pass to Zotero.Item::save()
@@ -207,7 +205,6 @@ Zotero.Attachments = new function () {
 		var parentItemID = options.parentItemID;
 		var title = options.title;
 		var collections = options.collections;
-		var fileBaseName = options.fileBaseName;
 		var charset = options.charset;
 		var saveOptions = options.saveOptions;
 		
@@ -215,10 +212,10 @@ Zotero.Attachments = new function () {
 			throw new Error("parentItemID and collections cannot both be provided");
 		}
 		
-		if (!fileBaseName && options.autoRename && parentItemID) {
+		let fileBaseName;
+		if (options.autoRename && parentItemID) {
 			let parentItem = await Zotero.Items.getAsync(parentItemID);
-			if (parentItem
-					&& this.shouldAutoRenameFile(true, parentItem.libraryID)
+			if (this.shouldAutoRenameFile(true, parentItem.libraryID)
 					&& !parentItem.numNonHTMLFileAttachments()) {
 				fileBaseName = await this.getRenamedFileBaseNameIfAllowedType(parentItem, file.path);
 			}
