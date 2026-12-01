@@ -625,7 +625,7 @@ Zotero.Fulltext = Zotero.FullText = new function () {
 	 * @param {Boolean} [isPriority] - Put extraction at the front of the PDFWorker queue
 	 * @return {Promise}
 	 */
-	this.indexPDF = async function (filePath, itemID, allPages, isPriority = false) {
+	this.indexPDF = async function (filePath, itemID, allPages, isPriority) {
 		var maxPages = Zotero.Prefs.get('fulltext.pdfMaxPages');
 		if (maxPages == 0) {
 			return false;
@@ -782,7 +782,7 @@ Zotero.Fulltext = Zotero.FullText = new function () {
 	};
 	
 	
-	var indexItem = async function (item, path, complete, isPriority = false) {
+	var indexItem = async function (item, path, complete, isPriority) {
 		if (!(await OS.File.exists(path))) {
 			Zotero.debug(`${path} does not exist in indexItem()`, 2);
 			return false;
