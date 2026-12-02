@@ -2628,32 +2628,12 @@ Zotero.MCP.Tools = new function () {
 		let options = {
 			// Zotero can be running without a window, on macOS
 			openInWindow: newWindow || !Zotero.getMainWindow(),
-			allowDuplicate: newTab,
+			allowDuplicate: newTab || newWindow,
 			// By default, where the file or note is already open, or else the most recent window
 			window: getWindowByID(windowID)
 				?? (newTab ? null : Zotero.getMainWindows().find(win => getTabIDs(win, item).length))
 				?? Zotero.getMainWindow(),
 		};
-		// Zotero gives an item a window of its own only if no window has a tab for it, and
-		// otherwise selects that tab. A tab in another window isn't a duplicate, so a new window
-		// is opened first and the item opened in it.
-		let openedWindow;
-		if (newWindow && Zotero.getMainWindows().some(win => win.Zotero_Tabs && getTabIDs(win, item).length)) {
-			let win = Zotero.openMainWindow();
-			openedWindow = win;
-			let ready = (async () => {
-				await new Promise(resolve => win.addEventListener('load', resolve, { once: true }));
-				await win.ZoteroPane.loadedPromise;
-			})();
-			if (await untilDeadline(ready, deadline) === TIMED_OUT) {
-				throw new Zotero.MCP.ToolError(
-					'Timed out waiting for the new window to load'
-						+ (win.Zotero_Tabs?.windowID ? ` (window ${win.Zotero_Tabs.windowID} is already open)` : '')
-						+ '. Do not repeat newWindow; check zotero_get_context.'
-				);
-			}
-			options = { window: win };
-		}
 		let openPromise;
 		if (item.isNote()) {
 			if (location) {
@@ -2672,20 +2652,9 @@ Zotero.MCP.Tools = new function () {
 				`${item.key} can't be opened in Zotero: only PDFs, EPUBs, web page snapshots and notes can`
 			);
 		}
-		let opened;
-		try {
-			opened = await untilDeadline(openPromise, deadline);
-		}
-		catch (e) {
-			if (/Timed out/i.test(e.message)) {
-				throw new Zotero.MCP.ToolError(
-					`Timed out waiting for ${item.key} to open. Do not repeat newTab or newWindow; check zotero_get_context.`
-				);
-			}
-			throw e;
-		}
+		let opened = await untilDeadline(openPromise, deadline);
 		if (opened === TIMED_OUT || !opened) {
-			let knownWin = openedWindow?.Zotero_Tabs?.windowID || options.window?.Zotero_Tabs?.windowID;
+			let knownWin = options.window?.Zotero_Tabs?.windowID;
 			throw new Zotero.MCP.ToolError(
 				`Timed out waiting for ${item.key} to open`
 					+ (knownWin ? ` (in window ${knownWin})` : '')
