@@ -1726,9 +1726,7 @@ Zotero.MCP.Tools = new function () {
 					end = cut + 1;
 				}
 			}
-			let { indexedChars, totalChars } = await Zotero.DB.rowQueryAsync(
-				'SELECT indexedChars, totalChars FROM fulltextItems WHERE itemID=?', attachment.id
-			) || {};
+			let { indexedChars, total: totalChars } = await Zotero.FullText.getChars(attachment.id) || {};
 			Object.assign(result, {
 				totalChars: text.length,
 				offset,
@@ -2661,8 +2659,7 @@ Zotero.MCP.Tools = new function () {
 					+ '. Do not repeat newTab or newWindow; check zotero_get_context.'
 			);
 		}
-		let win = opened._window;
-		let { tabID } = opened;
+		let { window: win, tabID } = opened;
 		if (focus && win) {
 			Zotero.Utilities.Internal.activate(win);
 		}
@@ -2691,7 +2688,7 @@ Zotero.MCP.Tools = new function () {
 			if (windows.has(win)) {
 				continue;
 			}
-			let { tab } = win.Zotero_Tabs._getTab(tabID);
+			let tab = win.Zotero_Tabs.getTabInfo(tabID);
 			if (tab.pinned) {
 				throw new Zotero.MCP.ToolError(`${tabID} is pinned. The user can unpin it.`);
 			}
@@ -2763,6 +2760,9 @@ Zotero.MCP.Tools = new function () {
 	 * none of these.
 	 */
 	function getReaderState(reader) {
+		// TODO: Expose a public method/getters on ReaderInstance (e.g. reader.getState()) that
+		// safely clones position, selection, and selectedAnnotationIDs out of the reader iframe
+		// instead of reaching into _internalReader here.
 		let internalReader = reader._internalReader;
 		if (!internalReader) {
 			return { selectedAnnotationKeys: [] };
@@ -2837,9 +2837,7 @@ Zotero.MCP.Tools = new function () {
 	 * The IDs of a main window's tabs, in order, or only of those showing an item
 	 */
 	function getTabIDs(win, item) {
-		return win.Zotero_Tabs._tabs
-			.filter(tab => !item || tab.data?.itemID === item.id)
-			.map(tab => tab.id);
+		return item ? win.Zotero_Tabs.getTabIDsByItemID(item.id) : win.Zotero_Tabs.getTabIDs();
 	}
 	
 	function describeTab(win, tabID) {
@@ -3534,6 +3532,8 @@ Zotero.MCP.Tools = new function () {
 	 * the user
 	 */
 	function getSelectLink(object) {
+		// TODO: Expose a public objectTypePlural getter on DataObject or a Zotero.URI.getSelectURI()
+		// helper instead of accessing _objectTypePlural directly.
 		return `zotero://select/${Zotero.API.getLibraryPrefix(object.libraryID)}/`
 			+ `${object._objectTypePlural}/${object.key}`;
 	}
