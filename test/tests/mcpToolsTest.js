@@ -1932,13 +1932,13 @@ describe("MCP tools", function () {
 		});
 		
 		it("should throw with open tab details when a library tab times out", async function () {
-			let getLibraryView = sinon.stub(win.ZoteroPane, 'getLibraryView').returns(null);
+			let waitForLibraryView = sinon.stub(win.ZoteroPane, 'waitForLibraryView').returns(new Promise(() => {}));
 			let error = await withBudget(300, () => callForError('zotero_select', { allItems: true, newTab: true }));
 			let openedTabID = win.Zotero_Tabs.selectedID;
 			assert.match(error, /Timed out waiting for the library tab/);
 			assert.include(error, openedTabID);
 			assert.match(error, /zotero_get_context/);
-			getLibraryView.restore();
+			waitForLibraryView.restore();
 			win.Zotero_Tabs.close(openedTabID);
 		});
 		

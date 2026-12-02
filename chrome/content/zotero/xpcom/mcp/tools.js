@@ -2523,9 +2523,10 @@ Zotero.MCP.Tools = new function () {
 		
 		// By default, the most recently used window, or a new one if there's none
 		let win = newWindow ? null : getWindowByID(windowID, tabID) ?? Zotero.getMainWindow();
+		let isNewWindow = !win;
 		let viewTabID;
 		let restore = false;
-		if (!win) {
+		if (isNewWindow) {
 			win = Zotero.openMainWindow({ libraryTabState: state });
 		}
 		else {
@@ -2546,13 +2547,26 @@ Zotero.MCP.Tools = new function () {
 		if (focus) {
 			Zotero.Utilities.Internal.activate(win);
 		}
-		let view = await waitForLibraryView(win, viewTabID, deadline);
-		if (view === TIMED_OUT
-				|| (restore && await untilDeadline(view.restoreLibraryTabState(state), deadline) === TIMED_OUT)) {
-			let knownTabID = view !== TIMED_OUT ? view.tabID : viewTabID;
+		let ready = (async () => {
+			if (isNewWindow) {
+				await new Promise(resolve => win.addEventListener('load', resolve, { once: true }));
+				await win.ZoteroPane.loadedPromise;
+				viewTabID = win.Zotero_Tabs.selectedID;
+			}
+			let view = await win.ZoteroPane.waitForLibraryView(viewTabID);
+			if (!view) {
+				throw new Zotero.MCP.ToolError('The window was closed before the library tab opened');
+			}
+			if (restore) {
+				await view.restoreLibraryTabState(state);
+			}
+			return view;
+		})();
+		let view = await untilDeadline(ready, deadline);
+		if (view === TIMED_OUT) {
 			let opened = [
 				win.Zotero_Tabs?.windowID && `window ${win.Zotero_Tabs.windowID}`,
-				knownTabID && `tab ${knownTabID}`,
+				viewTabID && `tab ${viewTabID}`,
 			].filter(Boolean).join(', ');
 			throw new Zotero.MCP.ToolError(
 				'Timed out waiting for the library tab to load'
@@ -2888,29 +2902,6 @@ Zotero.MCP.Tools = new function () {
 			});
 		}
 		return tab;
-	}
-	
-	/**
-	 * A library tab's view once it shows what it was opened with, or TIMED_OUT if the deadline
-	 * passes first
-	 *
-	 * @param {String|undefined} tabID - Undefined for the library tab of a new window
-	 */
-	async function waitForLibraryView(win, tabID, deadline) {
-		let view;
-		while (!(view = tabID ? win.ZoteroPane?.getLibraryView(tabID) : win.ZoteroPane?.libraryView)?.loaded) {
-			if (win.closed) {
-				throw new Zotero.MCP.ToolError('The window was closed before the library tab opened');
-			}
-			if (Date.now() >= deadline) {
-				return TIMED_OUT;
-			}
-			await Zotero.Promise.delay(20);
-		}
-		if (await untilDeadline(view.waitForLibraryTabState(), deadline) === TIMED_OUT) {
-			return TIMED_OUT;
-		}
-		return view;
 	}
 	
 	//
