@@ -729,6 +729,10 @@ var Zotero_Tabs = new function () {
 	};
 
 	// Duplicate reader tabs can share the same itemID
+	this.getTabIDs = function () {
+		return this._tabs.map(tab => tab.id);
+	};
+
 	this.getTabIDsByItemID = function (itemID) {
 		return this._tabs.filter(tab => tab.data && tab.data.itemID === itemID).map(tab => tab.id);
 	};
