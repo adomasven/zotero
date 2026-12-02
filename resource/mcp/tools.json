@@ -116,7 +116,7 @@
 				"properties": {
 					"conditions": {
 						"type": "array",
-						"description": "All must match; omit for all items in scope.",
+						"description": "All must match; omit for all items in scope. Nest a group for \"or\", e.g. [{\"condition\": \"creator\", \"operator\": \"contains\", \"value\": \"Smith\"}, {\"joinMode\": \"any\", \"conditions\": [{\"condition\": \"tag\", \"operator\": \"is\", \"value\": \"to read\"}, {\"condition\": \"numNotes\", \"operator\": \"isLessThan\", \"value\": \"1\"}]}]",
 						"items": {
 							"anyOf": [
 								{ "$ref": "#/$defs/condition" },
