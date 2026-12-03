@@ -2615,7 +2615,7 @@ Zotero.MCP.Tools = new function () {
 		let options = {
 			// Zotero can be running without a window, on macOS
 			openInWindow: newWindow || !Zotero.getMainWindow(),
-			allowDuplicate: newTab || newWindow,
+			allowDuplicate: newTab,
 			// By default, where the file or note is already open, or else the most recent window
 			window: getWindowByID(windowID)
 				?? (newTab ? null : Zotero.getMainWindows().find(win => getTabIDs(win, item).length))
