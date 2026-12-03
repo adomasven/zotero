@@ -359,6 +359,7 @@ describe("Zotero.Item", function () {
 			item.setField('journalAbbreviation', 'J. Test');
 			item.setCreators([
 				{ firstName: 'Jane', lastName: 'Doe', creatorType: 'author' },
+				{ firstName: 'John', lastName: 'Roe', creatorType: 'reviewedAuthor' },
 			]);
 
 			var result = item.setType(Zotero.ItemTypes.getID('conferencePaper'));
@@ -369,7 +370,9 @@ describe("Zotero.Item", function () {
 				removedFields: {
 					journalAbbreviation: 'J. Test',
 				},
-				changedCreatorTypes: [],
+				changedCreatorTypes: [
+					{ index: 1, from: 'reviewedAuthor', to: 'contributor' },
+				],
 			});
 			assert.equal(item.getField('title'), 'Same Value');
 			assert.equal(item.getField('proceedingsTitle'), 'Same Value');
@@ -413,24 +416,6 @@ describe("Zotero.Item", function () {
 			});
 			assert.equal(section.getField('title'), 'Chapter 1');
 			assert.equal(section.getField('shortTitle'), 'Ch 1');
-		});
-
-		it("should report changed creator types", function () {
-			var item = new Zotero.Item('film');
-			item.setCreators([
-				{ firstName: 'Ada', lastName: 'Lovelace', creatorType: 'director' },
-				{ firstName: 'Grace', lastName: 'Hopper', creatorType: 'scriptwriter' },
-				{ firstName: 'Alan', lastName: 'Turing', creatorType: 'contributor' },
-			]);
-			var result = item.setType(Zotero.ItemTypes.getID('book'));
-			assert.deepEqual(result, {
-				movedFields: {},
-				removedFields: {},
-				changedCreatorTypes: [
-					{ index: 0, from: 'director', to: 'author' },
-					{ index: 1, from: 'scriptwriter', to: 'contributor' },
-				],
-			});
 		});
 
 		it("should throw when converting a regular item to an attachment", function () {
