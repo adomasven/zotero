@@ -527,52 +527,29 @@ Zotero.MCP.Tools = new function () {
 			items.push(item);
 		}
 		
-		let fieldValues = item => Object.fromEntries(
-			item.getUsedFields(true).map(field => [field, item.getField(field)])
-		);
 		let changed = await edit(clientID, async () => {
 			let changed = [];
 			for (let [i, item] of items.entries()) {
 				let oldItemType = item.itemType;
-				let oldFields = fieldValues(item);
-				let oldCreators = item.getCreators();
-				item.setType(Zotero.ItemTypes.getID(changes[i].itemType));
+				let {
+					movedFields,
+					removedFields,
+					changedCreatorTypes,
+				} = item.setType(Zotero.ItemTypes.getID(changes[i].itemType));
 				await item.save();
-				
-				// setType() copies values to the new type's fields, by base field and for
-				// book <-> bookSection, so a value that left one field and is now in another moved
-				let newFields = fieldValues(item);
-				let filled = Object.keys(newFields).filter(field => newFields[field] !== oldFields[field]);
-				let movedFields = {};
-				let removedFields = {};
-				for (let [field, value] of Object.entries(oldFields)) {
-					if (newFields[field] === value) {
-						continue;
-					}
-					let to = filled.find(newField => newFields[newField] === value);
-					if (to) {
-						movedFields[field] = to;
-						filled.splice(filled.indexOf(to), 1);
-					}
-					else {
-						removedFields[field] = value;
-					}
-				}
-				let changedCreatorTypes = item.getCreators().flatMap((creator, j) => (
-					creator.creatorTypeID == oldCreators[j].creatorTypeID
-						? []
-						: [{
-							name: [creator.firstName, creator.lastName].filter(Boolean).join(' '),
-							from: Zotero.CreatorTypes.getName(oldCreators[j].creatorTypeID),
-							to: Zotero.CreatorTypes.getName(creator.creatorTypeID),
-						}]
-				));
 				changed.push({
 					item,
 					oldItemType,
 					movedFields: nonEmpty(movedFields),
 					removedFields: nonEmpty(removedFields),
-					changedCreatorTypes: nonEmpty(changedCreatorTypes),
+					changedCreatorTypes: nonEmpty(changedCreatorTypes.map(({ index, from, to }) => {
+						let creator = item.getCreator(index);
+						return {
+							name: [creator.firstName, creator.lastName].filter(Boolean).join(' '),
+							from,
+							to,
+						};
+					})),
 				});
 			}
 			return changed;
