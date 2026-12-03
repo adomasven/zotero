@@ -1789,7 +1789,7 @@
 					"annotationKey": { "type": "string", "description": "Annotation to scroll to and select" },
 					"windowID": { "type": "string", "description": "From zotero_get_context (default: last used)" },
 					"newTab": { "type": "boolean", "default": false, "description": "Open a new tab even if already open" },
-					"newWindow": { "type": "boolean", "default": false, "description": "Open in a new window" },
+					"newWindow": { "type": "boolean", "default": false, "description": "Open in a new window, or show in the existing one" },
 					"focus": { "type": "boolean", "default": false, "description": "Bring Zotero to front" },
 					"libraryID": { "type": "integer" }
 				},
