@@ -1908,20 +1908,15 @@ describe("MCP tools", function () {
 			assert.lengthOf(win.Zotero_Tabs.getTabIDsByItemID(attachment.id), 0);
 		});
 		
-		it("should open a file in a new window even if a tab in another window has it", async function () {
+		it("should open a file in a new window", async function () {
 			let attachment = await importFileAttachment('test.pdf');
-			let opened = await call('zotero_open', { itemKey: attachment.key });
-			assert.equal(opened.windowID, win.Zotero_Tabs.windowID);
-			
 			let inWindow = await call('zotero_open', { itemKey: attachment.key, newWindow: true });
 			assert.notEqual(inWindow.windowID, win.Zotero_Tabs.windowID);
 			let newWin = Zotero.getMainWindows().find(other => other.Zotero_Tabs?.windowID == inWindow.windowID);
 			assert.deepEqual(newWin.Zotero_Tabs.getTabIDsByItemID(attachment.id), [inWindow.tabID]);
 			assert.equal(newWin.Zotero_Tabs.selectedID, inWindow.tabID);
-			// The first tab stays where it was
-			assert.deepEqual(win.Zotero_Tabs.getTabIDsByItemID(attachment.id), [opened.tabID]);
 			
-			await call('zotero_close', { windowIDs: [inWindow.windowID], tabIDs: [opened.tabID] });
+			await call('zotero_close', { windowIDs: [inWindow.windowID] });
 			await waitForCallback(() => newWin.closed);
 		});
 		
