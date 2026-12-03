@@ -479,7 +479,12 @@ Zotero.Item.prototype._clearChanged = function (dataType) {
  * @param {Integer} itemTypeID
  * @param {Boolean} [loadIn]
  * @return {Object} Summary of field and creator changes:
- *   `{ movedFields, removedFields, changedCreatorTypes }`
+ *   - movedFields {Object<String, String>}: old field name -> new field name
+ *     for values carried over to a different field
+ *   - removedFields {Object<String, String>}: field name -> previous value
+ *     for values dropped because there was no equivalent field
+ *   - changedCreatorTypes {Object[]}: `{ index, from, to }` (creator type names)
+ *     for creators whose type was remapped
  */
 Zotero.Item.prototype.setType = function (itemTypeID, loadIn) {
 	let movedFields = {};
@@ -510,7 +515,6 @@ Zotero.Item.prototype.setType = function (itemTypeID, loadIn) {
 		
 		var copiedFields = [];
 		var newNotifierFields = [];
-		var movedObsoleteFieldIDs = new Set();
 		
 		// Special cases handled below
 		var bookTypeID = Zotero.ItemTypes.getID('book');
@@ -528,7 +532,6 @@ Zotero.Item.prototype.setType = function (itemTypeID, loadIn) {
 					copiedFields.push([titleFieldID, this._getItemDataValue(bookTitleFieldID)]);
 					newNotifierFields.push(titleFieldID);
 					movedFields.bookTitle = 'title';
-					movedObsoleteFieldIDs.add(bookTitleFieldID);
 					if (this._getItemDataValue(shortTitleFieldID)) {
 						removedFields.shortTitle = this.getField(shortTitleFieldID);
 						this.setField(shortTitleFieldID, false);
@@ -537,13 +540,14 @@ Zotero.Item.prototype.setType = function (itemTypeID, loadIn) {
 			}
 			
 			for (let oldFieldID of obsoleteFields) {
-				if (!movedObsoleteFieldIDs.has(oldFieldID)) {
+				let oldFieldName = Zotero.ItemFields.getName(oldFieldID);
+				// Skip fields already moved by the special cases above
+				if (!movedFields[oldFieldName]) {
 					// Try to get a base type for this field
 					var baseFieldID =
 						Zotero.ItemFields.getBaseIDFromTypeAndField(oldItemTypeID, oldFieldID);
 					var newFieldID = baseFieldID
 						&& Zotero.ItemFields.getFieldIDFromTypeAndBase(itemTypeID, baseFieldID);
-					let oldFieldName = Zotero.ItemFields.getName(oldFieldID);
 					
 					// If so, save value to copy to new field
 					if (newFieldID) {
