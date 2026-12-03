@@ -1290,17 +1290,28 @@ Zotero.MCP.Tools = new function () {
 				attachmentIDs.add(annotation.parentID);
 			}
 		}
-		let rendering = Promise.all([...attachmentIDs].map(
-			id => Zotero.PDFWorker.renderAttachmentAnnotations(id, true).catch(e => Zotero.logError(e))
-		));
-		let pending = await untilDeadline(rendering, deadline) === TIMED_OUT;
+		let unfinishedIDs = new Set(attachmentIDs);
+		for (let id of attachmentIDs) {
+			if (Date.now() >= deadline) {
+				break;
+			}
+			let rendering = Zotero.PDFWorker.renderAttachmentAnnotations(id, true)
+				.catch(e => Zotero.logError(e));
+			if (await untilDeadline(rendering, deadline) === TIMED_OUT) {
+				break;
+			}
+			unfinishedIDs.delete(id);
+		}
 		let images = [];
 		for (let annotation of annotations) {
 			let rendered = await Zotero.Annotations.hasCacheImage(annotation);
+			let status = rendered
+				? 'rendered'
+				: unfinishedIDs.has(annotation.parentID) ? 'pending' : 'failed';
 			images.push({
 				key: annotation.key,
 				path: rendered ? Zotero.Annotations.getCacheImagePath(annotation) : undefined,
-				status: rendered ? 'rendered' : pending ? 'pending' : 'failed',
+				status,
 			});
 		}
 		return Zotero.MCP.jsonResult({
@@ -1308,7 +1319,8 @@ Zotero.MCP.Tools = new function () {
 			images,
 			missing: nonEmpty(missing),
 			notice: [
-				pending && 'Zotero is still rendering the images with status pending. Call again shortly.',
+				images.some(image => image.status == 'pending')
+					&& 'Timed out before rendering the images with status pending. Call again shortly.',
 				images.some(image => image.status == 'failed')
 					&& "Zotero couldn't render the images with status failed, e.g. because the PDF isn't "
 						+ 'on this computer.',
