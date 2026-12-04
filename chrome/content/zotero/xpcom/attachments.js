@@ -789,6 +789,7 @@ Zotero.Attachments = new function () {
 		Zotero.debug('Linking attachment from URL');
 	 
 		var url = options.url;
+		var libraryID = options.libraryID;
 		var parentItemID = options.parentItemID;
 		var contentType = options.contentType;
 		var title = options.title;
@@ -841,6 +842,7 @@ Zotero.Attachments = new function () {
 		}
 		
 		return _addToDB({
+			libraryID,
 			url,
 			title,
 			linkMode: this.LINK_MODE_LINKED_URL,
@@ -3389,6 +3391,7 @@ Zotero.Attachments = new function () {
 	 * @return {Promise<Zotero.Item>} - A promise for the new attachment
 	 */
 	function _addToDB(options) {
+		var libraryID = options.libraryID;
 		var file = options.file;
 		var url = options.url;
 		var title = options.title;
@@ -3409,6 +3412,13 @@ Zotero.Attachments = new function () {
 					throw new Error("Cannot save linked file in non-local library");
 				}
 				attachmentItem.libraryID = parentLibraryID;
+			}
+			else if (libraryID) {
+				if (libraryID != Zotero.Libraries.userLibraryID
+						&& linkMode == Zotero.Attachments.LINK_MODE_LINKED_FILE) {
+					throw new Error("Cannot save linked file in non-local library");
+				}
+				attachmentItem.libraryID = libraryID;
 			}
 			if (linkMode == self.LINK_MODE_IMPORTED_URL || linkMode == self.LINK_MODE_LINKED_URL) {
 				attachmentItem.setField('url', url);

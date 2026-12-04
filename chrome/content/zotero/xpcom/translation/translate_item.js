@@ -780,6 +780,7 @@ Zotero.Translate.ItemSaver.prototype = {
 			// At this point, must be a valid HTTP/HTTPS url
 			attachment.linkMode = "linked_url";
 			newItem = await Zotero.Attachments.linkFromURL({
+				libraryID: !parentItemID ? this._libraryID : undefined,
 				url: attachment.url,
 				parentItemID,
 				contentType: attachment.mimeType || undefined,
@@ -996,6 +997,7 @@ Zotero.Translate.ItemSaver.prototype = {
 		}
 
 		return Zotero.Attachments.linkFromURL({
+			libraryID: !parentItemID ? this._libraryID : undefined,
 			url: cleanURI,
 			parentItemID,
 			contentType: mimeType,
