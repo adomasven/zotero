@@ -2533,6 +2533,36 @@ describe("Zotero.Translate.ItemGetter", function () {
 			var doc = dp.parseFromString(rdf, 'text/xml');
 			assert.equal(doc.querySelector('path').getAttribute('rdf:resource'), path);
 		});
+
+		it("should import standalone linked URL attachments into the target group library", async function () {
+			let group = await createGroup();
+			try {
+				let rdf = `<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+         xmlns:z="http://www.zotero.org/namespaces/export#"
+         xmlns:dc="http://purl.org/dc/elements/1.1/"
+         xmlns:link="http://purl.org/rss/1.0/modules/link/">
+  <z:Attachment rdf:about="http://example.com/standalone-link">
+    <z:itemType>attachment</z:itemType>
+    <dc:identifier><dcterms:URI xmlns:dcterms="http://purl.org/dc/terms/"><rdf:value>https://example.com/standalone-link</rdf:value></dcterms:URI></dc:identifier>
+    <dc:title>Standalone Link</dc:title>
+    <z:linkMode>3</z:linkMode>
+    <link:type>text/html</link:type>
+  </z:Attachment>
+</rdf:RDF>`;
+				let translation = new Zotero.Translate.Import();
+				translation.setString(rdf);
+				let translators = await translation.getTranslators();
+				translation.setTranslator(translators[0]);
+				let items = await translation.translate({ libraryID: group.libraryID });
+				assert.lengthOf(items, 1);
+				assert.equal(items[0].libraryID, group.libraryID);
+				assert.equal(items[0].attachmentLinkMode, Zotero.Attachments.LINK_MODE_LINKED_URL);
+			}
+			finally {
+				await group.eraseTx();
+			}
+		});
 	});
 });
 }
