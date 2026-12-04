@@ -3414,10 +3414,6 @@ Zotero.Attachments = new function () {
 				attachmentItem.libraryID = parentLibraryID;
 			}
 			else if (libraryID) {
-				if (libraryID != Zotero.Libraries.userLibraryID
-						&& linkMode == Zotero.Attachments.LINK_MODE_LINKED_FILE) {
-					throw new Error("Cannot save linked file in non-local library");
-				}
 				attachmentItem.libraryID = libraryID;
 			}
 			if (linkMode == self.LINK_MODE_IMPORTED_URL || linkMode == self.LINK_MODE_LINKED_URL) {
