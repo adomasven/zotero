@@ -2101,12 +2101,7 @@ Zotero.MCP.Tools = new function () {
 			: await Zotero.Attachments.importFromFile(options);
 		let identifying = (async () => {
 			if (Zotero.RecognizeDocument.canRecognize(attachment)) {
-				try {
-					await Zotero.RecognizeDocument.recognizeItems([attachment]);
-				}
-				catch (e) {
-					Zotero.logError(e);
-				}
+				await Zotero.RecognizeDocument.recognizeItems([attachment]);
 			}
 			let parent = attachment.parentItem;
 			await edit(clientID, async () => {
@@ -3127,27 +3122,21 @@ Zotero.MCP.Tools = new function () {
 			});
 			return items;
 		}).catch(async (e) => {
-			try {
-				let createdObjects = [...new Set([
-					...translation.newCollections ?? [],
-					...translation.newItems ?? [],
-				])].filter(object => object?.id);
-				if (created && !created.getChildItems(true).length && !created.getChildCollections(true).length) {
-					await created.eraseTx();
-				}
-				else if (created) {
-					createdObjects.unshift(created);
-				}
-				if (createdObjects.length) {
-					await edit(clientID, async () => {
-						for (let object of createdObjects) {
-							Zotero.UndoHistory.stageCreation(object);
-						}
-					});
-				}
+			// Items saved before the failure can be undone. Collections from the file are only
+			// saved at the end, so there are none. newItems is set once the translator loads.
+			let objects = translation.newItems ?? [];
+			if (created && !created.getChildItems(true).length && !created.getChildCollections(true).length) {
+				await created.eraseTx();
 			}
-			catch (cleanupError) {
-				Zotero.logError(cleanupError);
+			else if (created) {
+				objects = [created, ...objects];
+			}
+			if (objects.length) {
+				await edit(clientID, async () => {
+					for (let object of objects) {
+						Zotero.UndoHistory.stageCreation(object);
+					}
+				});
 			}
 			throw e;
 		});

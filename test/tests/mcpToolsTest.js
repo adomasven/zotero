@@ -1836,19 +1836,6 @@ describe("MCP tools", function () {
 				/Give parentItem/
 			);
 		});
-		
-		it("should keep undo and title if recognizing a standalone file throws", async function () {
-			sinon.stub(Permissions, '_ask').resolves('allow');
-			sinon.stub(Zotero.RecognizeDocument, 'recognizeItems').rejects(new Error('PDF failed'));
-			let file = getTestDataDirectory();
-			file.append('test.pdf');
-			let result = await call('zotero_add_attachment', { path: file.path, title: 'Custom standalone' });
-			assert.equal(result.identification, 'notFound');
-			assert.equal(result.attachment.title, 'Custom standalone');
-			let attachment = Zotero.Items.getByLibraryAndKey(Zotero.Libraries.userLibraryID, result.attachment.key);
-			assert.isTrue(await Zotero.UndoHistory.undo());
-			assert.isTrue(attachment.deleted);
-		});
 	});
 	
 	describe("zotero_trash and zotero_restore_from_trash", function () {
