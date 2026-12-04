@@ -1985,7 +1985,7 @@
 					"itemKeys": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Not with collectionKey; omit both for whole library" },
 					"collectionKey": { "type": "string", "minLength": 1 },
 					"includeSubcollectionItems": { "type": "boolean", "default": false, "description": "Include subcollections at any depth (and export them in formats that keep collections)" },
-					"path": { "type": "string", "description": "Absolute path to write (asks permission; omit to return text)" },
+					"path": { "type": "string", "description": "Absolute path with the format's extension (asks permission; omit to return text)" },
 					"includeFiles": { "type": "boolean", "default": false, "description": "Copy files and annotations; path becomes a new folder" },
 					"overwrite": { "type": "boolean", "default": false, "description": "Replace existing file at path (never folders or includeFiles)" },
 					"libraryID": { "type": "integer" }
