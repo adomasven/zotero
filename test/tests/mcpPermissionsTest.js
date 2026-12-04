@@ -81,17 +81,24 @@ describe("Zotero.MCP.Permissions", function () {
 		]);
 	});
 	
-	it("should grant delete for an hour instead of always", async function () {
+	it("should grant delete, readFiles and writeFiles for an hour instead of always", async function () {
 		sinon.stub(Permissions, '_ask').resolves('extra');
-		await Permissions.require('test-client', Permissions.DELETE, item.libraryID, {});
-		let [grant] = Permissions.getGrants('test-client');
-		assert.equal(grant.permission, Permissions.DELETE);
-		let expiresIn = new Date(grant.until) - Date.now();
-		assert.approximately(expiresIn, 60 * 60 * 1000, 60 * 1000);
-		
-		// An expired grant asks again
-		Permissions.grant('test-client', Permissions.DELETE, item.libraryID, Date.now() - 1);
-		assert.isFalse(Permissions.isGranted('test-client', Permissions.DELETE, item.libraryID));
+		for (let [permission, libraryID] of [
+			[Permissions.DELETE, item.libraryID],
+			[Permissions.READ_FILES, null],
+			[Permissions.WRITE_FILES, null],
+		]) {
+			Permissions._reset();
+			await Permissions.require('test-client', permission, libraryID, {});
+			let [grant] = Permissions.getGrants('test-client');
+			assert.equal(grant.permission, permission);
+			let expiresIn = new Date(grant.until) - Date.now();
+			assert.approximately(expiresIn, 60 * 60 * 1000, 60 * 1000);
+			
+			// An expired grant asks again
+			Permissions.grant('test-client', permission, libraryID, Date.now() - 1);
+			assert.isFalse(Permissions.isGranted('test-client', permission, libraryID));
+		}
 	});
 	
 	it("should check the library before asking", async function () {
@@ -203,6 +210,24 @@ describe("Zotero.MCP.Permissions", function () {
 			assert.equal(dialog.getButton('extra1').label, Zotero.ftl.formatValueSync('mcp-consent-allow-hour'));
 			win.close();
 			assert.equal(await answer, 'deny');
+		});
+		
+		it("should show the path and offer Allow for 1 Hour for readFiles and writeFiles", async function () {
+			let path = '/tmp/example.bib';
+			for (let [permission, extra, expected] of [
+				[Permissions.READ_FILES, { path }, `read “${path}”`],
+				[Permissions.WRITE_FILES, { path }, `save “${path}”`],
+				[Permissions.WRITE_FILES, { path, replace: true }, `replace “${path}”`],
+				[Permissions.WRITE_FILES, { path, rename: true }, `rename “${path}”`],
+			]) {
+				let answer = Permissions._ask('test-client', permission, null, { ...options, ...extra });
+				let win = await getDialog();
+				let dialog = win.document.getElementById('commonDialog');
+				assert.include(win.document.getElementById('infoBody').textContent, expected);
+				assert.equal(dialog.getButton('extra1').label, Zotero.ftl.formatValueSync('mcp-consent-allow-hour'));
+				win.close();
+				assert.equal(await answer, 'deny');
+			}
 		});
 		
 		it("should close an unanswered dialog at the call's deadline, as no answer", async function () {
