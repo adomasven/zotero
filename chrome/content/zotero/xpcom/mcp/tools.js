@@ -387,14 +387,15 @@ Zotero.MCP.Tools = new function () {
 				await item.save({ skipSelect: true });
 			}
 		});
+		let canFindFiles = findFiles && Zotero.Libraries.get(libraryID).filesEditable;
 		if (pending.length) {
-			lookedUp.then(() => addLookedUpLate(pending, clientID, findFiles)).catch(e => Zotero.logError(e));
+			lookedUp.then(() => addLookedUpLate(pending, clientID, canFindFiles)).catch(e => Zotero.logError(e));
 		}
 		
 		// Like Find Full Text, for new items that can have one
 		let searched = new Set();
 		let searching = false;
-		if (findFiles) {
+		if (canFindFiles) {
 			let items = [...translated, ...jsonItems].filter(item => Zotero.Attachments.canFindFileForItem(item));
 			items.forEach(item => searched.add(item));
 			if (items.length) {
@@ -956,7 +957,7 @@ Zotero.MCP.Tools = new function () {
 		for (let tag of tags) {
 			let tagID = Zotero.Tags.getID(tag);
 			let ids = tagID ? await Zotero.Tags.getTagItems(libraryID, tagID) : [];
-			if (!ids.length) {
+			if (!ids.length && !colors.has(tag)) {
 				missing.push(tag);
 			}
 			ids.forEach(id => itemIDs.add(id));
@@ -968,6 +969,15 @@ Zotero.MCP.Tools = new function () {
 			);
 		}
 		let items = await Zotero.Items.getAsync([...itemIDs]);
+		let uneditable = items.filter(item => !item.isEditable());
+		if (uneditable.length) {
+			let sample = uneditable.slice(0, 5).map(item => item.key).join(', ');
+			throw new Zotero.MCP.ToolError(
+				`Can't change tags on ${uneditable.length} non-editable `
+					+ `${uneditable.length == 1 ? 'item' : 'items'} in ${library.name} `
+					+ `(e.g. ${sample})`
+			);
+		}
 		await Zotero.Items.loadDataTypes(items);
 		// A renamed tag keeps its color, as when the user renames it, unless the new name has one
 		let keptColor = newName !== undefined && !colors.has(newName)
@@ -2103,7 +2113,7 @@ Zotero.MCP.Tools = new function () {
 	 */
 	async function getTextAttachment(libraryID, key) {
 		let item = await Zotero.Items.getByLibraryAndKeyAsync(libraryID, key);
-		if (!item || item.deleted) {
+		if (!item || item.isInTrash()) {
 			throw new Zotero.MCP.ToolError(`No item ${key} in library ${libraryID}`);
 		}
 		if (item.isRegularItem()) {
@@ -2326,7 +2336,7 @@ Zotero.MCP.Tools = new function () {
 				object.deleted = true;
 				await object.save();
 			}
-		});
+		}, [...items, ...trashed, ...searches]);
 		return trashResult(libraryID, [...items, ...trashed, ...searches]);
 	};
 	
@@ -3330,7 +3340,7 @@ Zotero.MCP.Tools = new function () {
 	
 	async function getItem(libraryID, key) {
 		let item = await Zotero.Items.getByLibraryAndKeyAsync(libraryID, key);
-		if (!item || item.deleted) {
+		if (!item || item.isInTrash()) {
 			throw new Zotero.MCP.ToolError(`No item ${key} in library ${libraryID}`);
 		}
 		return item;
@@ -3345,7 +3355,7 @@ Zotero.MCP.Tools = new function () {
 		let missing = [];
 		for (let key of new Set(keys)) {
 			let item = await Zotero.Items.getByLibraryAndKeyAsync(libraryID, key);
-			if (!item || item.deleted && !includeTrashed) {
+			if (!item || item.isInTrash() && !includeTrashed) {
 				missing.push(key);
 			}
 			else {
