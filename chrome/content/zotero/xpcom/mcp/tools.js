@@ -471,8 +471,8 @@ Zotero.MCP.Tools = new function () {
 			if (!item.isEditable()) {
 				throw new Zotero.MCP.ToolError(`${item.key} can't be edited`);
 			}
-			for (let [field] of fields) {
-				checkField(item, field);
+			for (let [field, value] of fields) {
+				checkField(item, field, value);
 			}
 			if (change.creators) {
 				checkCreators(item, change.creators);
@@ -735,7 +735,7 @@ Zotero.MCP.Tools = new function () {
 	/**
 	 * @throws {Zotero.MCP.ToolError} If a field isn't valid for the item's type
 	 */
-	function checkField(item, field) {
+	function checkField(item, field, value) {
 		let fieldID = Zotero.ItemFields.getID(field);
 		// Base fields (e.g. publicationTitle) stand for the type's own (e.g. bookTitle)
 		fieldID = fieldID && (Zotero.ItemFields.getFieldIDFromTypeAndBase(item.itemTypeID, fieldID) || fieldID);
@@ -745,6 +745,16 @@ Zotero.MCP.Tools = new function () {
 			throw new Zotero.MCP.ToolError(
 				`${item.key}: ${field} isn't a field of item type ${item.itemType}. `
 					+ (fields.length ? `Its fields are ${fields.join(', ')}.` : 'It has no fields.')
+			);
+		}
+		if (fieldID == Zotero.ItemFields.getID('accessDate')
+				&& value && value != 'CURRENT_TIMESTAMP'
+				&& !Zotero.Date.isISODate(value)
+				&& !Zotero.Date.isSQLDate(value)
+				&& !Zotero.Date.isSQLDateTime(value)) {
+			throw new Zotero.MCP.ToolError(
+				`${item.key}: invalid value ${JSON.stringify(value)} for accessDate. `
+					+ 'Use an ISO 8601 date like 2024-01-15 or 2024-01-15T12:00:00Z.'
 			);
 		}
 	}
@@ -760,6 +770,10 @@ Zotero.MCP.Tools = new function () {
 					`${item.key}: ${creator.creatorType} isn't a creator type of item type ${item.itemType}. `
 						+ (types.length ? `Its creator types are ${types.join(', ')}.` : 'It has no creators.')
 				);
+			}
+			if ((creator.lastName !== undefined && !creator.lastName.trim())
+					|| (creator.name !== undefined && !creator.name.trim())) {
+				throw new Zotero.MCP.ToolError(`${item.key}: creator name must not be empty`);
 			}
 		}
 	}
@@ -1647,7 +1661,7 @@ Zotero.MCP.Tools = new function () {
 				key: attachment.key,
 				parentItem: attachment.parentKey || undefined,
 				title: getTitle(attachment),
-				contentType: attachment.attachmentContentType,
+				contentType: attachment.attachmentContentType || undefined,
 			};
 			if (text === TIMED_OUT) {
 				timedOutKeys.push(attachment.key);
@@ -1721,7 +1735,7 @@ Zotero.MCP.Tools = new function () {
 			key: attachment.key,
 			parentItem: attachment.parentKey || undefined,
 			title: getTitle(attachment),
-			contentType: attachment.attachmentContentType,
+			contentType: attachment.attachmentContentType || undefined,
 			link: getOpenLink(attachment),
 		};
 		// A PDF's pages can still be read from the file
@@ -1766,7 +1780,7 @@ Zotero.MCP.Tools = new function () {
 			return Zotero.MCP.jsonResult(result);
 		}
 		
-		if (offset) {
+		if (offset !== undefined) {
 			throw new Zotero.MCP.ToolError(`${attachment.key} is a PDF. Read it by page.`);
 		}
 		// The PDF worker separates pages with form feeds. Pages Zotero didn't index are
@@ -1795,9 +1809,20 @@ Zotero.MCP.Tools = new function () {
 		let chars = 0;
 		let page = startPage;
 		let partialTimeout = false;
+		let missingFilePastIndexed = false;
 		for (; page <= endPage && (!pageResults.length || chars < maxChars); page++) {
 			// Such as pages past the index limit (the fulltext.pdfMaxPages pref), a batch at a time
 			if (pages[page - 1] === undefined) {
+				if (!fileExists) {
+					if (!pageResults.length) {
+						throw new Zotero.MCP.ToolError(
+							`The file of ${attachment.key} isn't on this computer, so pages past `
+								+ `${pages.length} can't be read`
+						);
+					}
+					missingFilePastIndexed = true;
+					break;
+				}
 				let pageIndexes = [];
 				for (let i = page - 1; i < Math.min(endPage, page - 1 + EXTRACT_PAGES); i++) {
 					pageIndexes.push(i);
@@ -1822,13 +1847,16 @@ Zotero.MCP.Tools = new function () {
 			pageResults.push({ page, text: pageText });
 		}
 		// Only the first call has the outline, fetched after pages so SDT doesn't block extraction
-		let structure = startPage == 1 && !partialTimeout && Date.now() < deadline
+		let structure = startPage == 1 && !partialTimeout && !missingFilePastIndexed && Date.now() < deadline
 			&& await getOutline(
 				attachment,
 				Math.min(deadline, Date.now() + Zotero.MCP.Tools._structureWait)
 			);
 		let notice;
-		if (partialTimeout) {
+		if (missingFilePastIndexed) {
+			notice = `Stopped at page ${page - 1} because the file of ${attachment.key} isn't on this computer.`;
+		}
+		else if (partialTimeout) {
 			notice = 'Stopped early because extracting further pages took too long. '
 				+ 'Call zotero_read_text again from nextPage.';
 		}
@@ -1842,7 +1870,7 @@ Zotero.MCP.Tools = new function () {
 		Object.assign(result, {
 			totalPages,
 			pages: pageResults,
-			nextPage: page <= endPage ? page : undefined,
+			nextPage: !missingFilePastIndexed && page <= endPage ? page : undefined,
 			outline: nonEmpty(structure?.outline),
 			notice,
 		});
@@ -2785,7 +2813,7 @@ Zotero.MCP.Tools = new function () {
 			key: attachment.key,
 			parentItem: attachment.parentKey || undefined,
 			title: getTitle(attachment),
-			contentType: attachment.attachmentContentType,
+			contentType: attachment.attachmentContentType || undefined,
 			path: attachment.getFilePath() || undefined,
 			type: reader.type,
 			page,
@@ -3559,7 +3587,10 @@ Zotero.MCP.Tools = new function () {
 			summary.date = item.getField('date', false, true) || undefined;
 			let attachment = await item.getBestAttachment();
 			if (attachment) {
-				summary.bestAttachment = { key: attachment.key, contentType: attachment.attachmentContentType };
+				summary.bestAttachment = {
+					key: attachment.key,
+					contentType: attachment.attachmentContentType || undefined,
+				};
 			}
 			let attachments = Zotero.Items.get(item.getAttachments());
 			summary.attachmentCount = attachments.length || undefined;
@@ -3606,7 +3637,7 @@ Zotero.MCP.Tools = new function () {
 			annotationType: annotation.annotationType,
 			annotationText: annotation.annotationText || undefined,
 			annotationComment: annotation.annotationComment || undefined,
-			annotationColor: annotation.annotationColor,
+			annotationColor: annotation.annotationColor || undefined,
 			page: Number.isInteger(pageIndex) ? pageIndex + 1 : undefined,
 			tags: nonEmpty(annotation.getTags()),
 			link: getOpenLink(attachment, { annotation: annotation.key }),

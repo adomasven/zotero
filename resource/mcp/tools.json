@@ -414,8 +414,8 @@
 										"properties": {
 											"creatorType": { "type": "string", "description": "See zotero_get_item_types" },
 											"firstName": { "type": "string" },
-											"lastName": { "type": "string" },
-											"name": { "type": "string", "description": "Single-field name (e.g. organization), instead of firstName/lastName" }
+											"lastName": { "type": "string", "minLength": 1 },
+											"name": { "type": "string", "minLength": 1, "description": "Single-field name (e.g. organization), instead of firstName/lastName" }
 										},
 										"required": ["creatorType"],
 										"oneOf": [
@@ -583,7 +583,7 @@
 					"libraryID": { "type": "integer" },
 					"collectionKey": { "type": "string", "minLength": 1, "description": "Parent collection key" },
 					"includeSubcollectionItems": { "type": "boolean", "default": false, "description": "Include subcollection items in counts" },
-					"inTrash": { "type": "boolean", "default": false, "description": "Only trashed collections" }
+					"inTrash": { "type": "boolean", "default": false, "description": "Only trashed collections. Not with collectionKey." }
 				},
 				"additionalProperties": false
 			},
@@ -843,7 +843,7 @@
 							"condition": { "type": "string" },
 							"operator": { "type": "string" },
 							"value": { "type": "string" },
-							"mode": { "enum": ["phrase", "phraseBinary", "regexp", "regexpCS"] },
+							"mode": { "type": "string" },
 							"level": { "enum": ["attachment", "note", "annotation"] }
 						},
 						"required": ["condition", "operator"]
@@ -937,7 +937,7 @@
 							"condition": { "type": "string" },
 							"operator": { "type": "string" },
 							"value": { "type": "string" },
-							"mode": { "enum": ["phrase", "phraseBinary", "regexp", "regexpCS"] },
+							"mode": { "type": "string" },
 							"level": { "enum": ["attachment", "note", "annotation"] }
 						},
 						"required": ["condition", "operator"]
@@ -1030,7 +1030,7 @@
 							"condition": { "type": "string" },
 							"operator": { "type": "string" },
 							"value": { "type": "string" },
-							"mode": { "enum": ["phrase", "phraseBinary", "regexp", "regexpCS"] },
+							"mode": { "type": "string" },
 							"level": { "enum": ["attachment", "note", "annotation"] }
 						},
 						"required": ["condition", "operator"]
@@ -1821,9 +1821,9 @@
 			"inputSchema": {
 				"type": "object",
 				"properties": {
-					"tabIDs": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Tabs to close" },
+					"tabIDs": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1, "description": "Tabs to close" },
 					"windowID": { "type": "string", "description": "Window of tabIDs (required if ambiguous)" },
-					"windowIDs": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Windows to close" }
+					"windowIDs": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1, "description": "Windows to close" }
 				},
 				"additionalProperties": false
 			},
