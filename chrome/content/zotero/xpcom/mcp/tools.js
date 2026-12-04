@@ -124,8 +124,9 @@ Zotero.MCP.Tools = new function () {
 		+ 'keys, search for them later with zotero_search, by anyField contains the identifier. If one '
 		+ "doesn't turn up, Zotero couldn't find it: give its metadata as items.";
 	
-	// Identifiers zotero_add_items looks up at a time
+	// Identifiers zotero_add_items looks up at a time, and max per call
 	const LOOKUP_CONCURRENCY = 3;
+	const MAX_IDENTIFIERS = 10;
 	
 	// Properties of item JSON from Zotero (e.g. zotero_get_items) that a new item doesn't take
 	const EXISTING_ITEM_PROPERTIES = new Set([
@@ -355,6 +356,26 @@ Zotero.MCP.Tools = new function () {
 				results.push({ lookup });
 			}
 		}
+		if (lookups.length > MAX_IDENTIFIERS) {
+			throw new Zotero.MCP.ToolError(`Give at most ${MAX_IDENTIFIERS} identifiers at once`);
+		}
+		// Save JSON items before lookups start so a failure in save() rolls back cleanly
+		// without leaving looked-up items behind
+		if (jsonItems.length) {
+			await Zotero.DB.executeTransaction(async () => {
+				for (let [i, item] of jsonItems.entries()) {
+					if (collections) {
+						item.setCollections(collections);
+					}
+					try {
+						await item.save({ skipSelect: true });
+					}
+					catch (e) {
+						throw new Zotero.MCP.ToolError(`items[${i}]: ${e.message}`);
+					}
+				}
+			});
+		}
 		let queue = [...lookups];
 		let lookUpNext = async () => {
 			for (let lookup = queue.shift(); lookup; lookup = queue.shift()) {
@@ -376,17 +397,13 @@ Zotero.MCP.Tools = new function () {
 			results.push({ input: `items[${i}]`, status: 'added', item });
 		}
 		
-		await edit(clientID, async () => {
-			for (let item of translated) {
-				Zotero.UndoHistory.stageCreation(item);
-			}
-			for (let item of jsonItems) {
-				if (collections) {
-					item.setCollections(collections);
+		if (translated.length || jsonItems.length) {
+			await edit(clientID, async () => {
+				for (let item of [...translated, ...jsonItems]) {
+					Zotero.UndoHistory.stageCreation(item);
 				}
-				await item.save({ skipSelect: true });
-			}
-		});
+			});
+		}
 		let canFindFiles = findFiles && Zotero.Libraries.get(libraryID).filesEditable;
 		if (pending.length) {
 			lookedUp.then(() => addLookedUpLate(pending, clientID, canFindFiles)).catch(e => Zotero.logError(e));
@@ -1076,6 +1093,17 @@ Zotero.MCP.Tools = new function () {
 		}
 		let newTree = conditions && buildSearch(libraryID, conditions).search.getConditionTree();
 		let existingOptions = search.getConditionTree().options;
+		let itemCount;
+		if (newTree) {
+			let preview = new Zotero.Search({ libraryID });
+			preview.setConditionTree({ ...newTree, options: existingOptions });
+			try {
+				itemCount = await countSearchItems(preview);
+			}
+			catch (e) {
+				throw new Zotero.MCP.ToolError(e.message);
+			}
+		}
 		await edit(clientID, async () => {
 			if (name) {
 				search.name = name;
@@ -1091,7 +1119,7 @@ Zotero.MCP.Tools = new function () {
 			key: search.key,
 			name: search.name,
 			conditions: describeConditions(search),
-			itemCount: await countSearchItems(search),
+			itemCount: itemCount ?? await countSearchItems(search),
 			link: getSelectLink(search),
 		});
 	}
@@ -2045,7 +2073,12 @@ Zotero.MCP.Tools = new function () {
 			: await Zotero.Attachments.importFromFile(options);
 		let identifying = (async () => {
 			if (Zotero.RecognizeDocument.canRecognize(attachment)) {
-				await Zotero.RecognizeDocument.recognizeItems([attachment]);
+				try {
+					await Zotero.RecognizeDocument.recognizeItems([attachment]);
+				}
+				catch (e) {
+					Zotero.logError(e);
+				}
 			}
 			let parent = attachment.parentItem;
 			await edit(clientID, async () => {
@@ -3065,15 +3098,36 @@ Zotero.MCP.Tools = new function () {
 				}
 			});
 			return items;
+		}).catch(async (e) => {
+			try {
+				let createdObjects = [...new Set([
+					...translation.newCollections ?? [],
+					...translation.newItems ?? [],
+				])].filter(object => object?.id);
+				if (created && !created.getChildItems(true).length && !created.getChildCollections(true).length) {
+					await created.eraseTx();
+				}
+				else if (created) {
+					createdObjects.unshift(created);
+				}
+				if (createdObjects.length) {
+					await edit(clientID, async () => {
+						for (let object of createdObjects) {
+							Zotero.UndoHistory.stageCreation(object);
+						}
+					});
+				}
+			}
+			catch (cleanupError) {
+				Zotero.logError(cleanupError);
+			}
+			throw e;
 		});
 		let items;
 		try {
 			items = await untilDeadline(importing, deadline);
 		}
 		catch (e) {
-			if (created && !created.getChildItems(true).length) {
-				await created.eraseTx();
-			}
 			throw new Zotero.MCP.ToolError(
 				`Zotero couldn't import ${path || 'text'}: ${e.message || e}`
 			);
@@ -3443,6 +3497,15 @@ Zotero.MCP.Tools = new function () {
 					);
 				}
 				value = String(id);
+			}
+			if (condition == 'attachmentStorageType'
+					&& !['storedFile', 'linkedFile', 'webLink'].includes(value)) {
+				throw new Zotero.MCP.ToolError('attachmentStorageType takes storedFile, linkedFile, webLink');
+			}
+			if (condition == 'itemType' && !Zotero.ItemTypes.getID(value)) {
+				throw new Zotero.MCP.ToolError(
+					`Unknown itemType "${value}". See zotero_get_item_types, or use note, attachment or annotation.`
+				);
 			}
 			condition = internalCondition;
 			// Annotation types are stored by number
