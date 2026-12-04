@@ -1139,7 +1139,7 @@
 		{
 			"name": "zotero_render_annotation_images",
 			"title": "Render Zotero annotation images",
-			"description": "Render PDF image/ink annotations to PNGs (for annotations without imagePath in zotero_get_notes). Rendering may continue after the call.",
+			"description": "Render PDF image/ink annotations to PNGs (for annotations without imagePath in zotero_get_notes).",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -1160,7 +1160,7 @@
 							"properties": {
 								"key": { "type": "string" },
 								"path": { "type": "string", "description": "PNG path (read now; replaced on edit)" },
-								"status": { "enum": ["rendered", "pending", "failed"] }
+								"status": { "enum": ["rendered", "timedOut", "failed"] }
 							},
 							"required": ["key", "status"]
 						}

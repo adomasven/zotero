@@ -1179,6 +1179,17 @@ describe("MCP tools", function () {
 			}
 		});
 		
+		it("should report timedOut for annotation images that don't finish by the deadline", async function () {
+			let attachment = await importFileAttachment('test.pdf');
+			let slow = await createAnnotation('image', attachment);
+			sinon.stub(Zotero.PDFWorker, 'renderAttachmentAnnotations').returns(new Promise(() => {}));
+			let timed = await withBudget(200, () => call('zotero_render_annotation_images', {
+				itemKeys: [slow.key],
+			}));
+			assert.deepEqual(timed.images, [{ key: slow.key, status: 'timedOut' }]);
+			assert.match(timed.notice, /status timedOut/);
+		});
+		
 		it("should list a note's images in order with their files", async function () {
 			let note = await createDataObject('item', { itemType: 'note' });
 			let first = await createEmbeddedImage(note);
