@@ -1322,7 +1322,7 @@ Zotero.MCP.Tools = new function () {
 			let rendered = await Zotero.Annotations.hasCacheImage(annotation);
 			let status = rendered
 				? 'rendered'
-				: unfinishedIDs.has(annotation.parentID) ? 'pending' : 'failed';
+				: unfinishedIDs.has(annotation.parentID) ? 'timedOut' : 'failed';
 			images.push({
 				key: annotation.key,
 				path: rendered ? Zotero.Annotations.getCacheImagePath(annotation) : undefined,
@@ -1334,8 +1334,8 @@ Zotero.MCP.Tools = new function () {
 			images,
 			missing: nonEmpty(missing),
 			notice: [
-				images.some(image => image.status == 'pending')
-					&& 'Timed out before rendering the images with status pending. Call again shortly.',
+				images.some(image => image.status == 'timedOut')
+					&& 'Timed out before rendering the images with status timedOut. Call again for those keys.',
 				images.some(image => image.status == 'failed')
 					&& "Zotero couldn't render the images with status failed, e.g. because the PDF isn't "
 						+ 'on this computer.',
