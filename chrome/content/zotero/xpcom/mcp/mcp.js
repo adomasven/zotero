@@ -245,6 +245,13 @@ Zotero.MCP = new function () {
 				}
 				await Zotero.MCP.Permissions.require(context.clientID, permission, libraryID, context);
 			}
+			if (tool.inputSchema?.properties?.libraryID) {
+				let libraryID = args.libraryID ?? Zotero.Libraries.userLibraryID;
+				let library = Zotero.Libraries.get(libraryID);
+				if (library) {
+					await library.waitForDataLoad('item');
+				}
+			}
 			return await handler(args, context);
 		}
 		catch (e) {
