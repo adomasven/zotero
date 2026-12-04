@@ -525,6 +525,22 @@ describe("MCP tools", function () {
 			assert.lengthOf(lookups, 0);
 		});
 		
+		it("should roll back and skip lookups when item JSON fails to save", async function () {
+			let error = await callForError('zotero_add_items', {
+				identifiers: ['10.1234/abc'],
+				items: [{ itemType: 'book', title: 'A', tags: [{ tag: '' }] }],
+			});
+			assert.match(error, /^items\[0\]:/);
+			assert.lengthOf(lookups, 0);
+		});
+		
+		it("should reject more than 10 extracted identifiers", async function () {
+			let eleven = Array.from({ length: 11 }, (_, i) => `10.1000/test${i}`).join(' ');
+			let error = await callForError('zotero_add_items', { identifiers: [eleven] });
+			assert.match(error, /at most 10 identifiers/);
+			assert.lengthOf(lookups, 0);
+		});
+		
 		it("should say when Zotero found no file, or is still looking", async function () {
 			let search = sinon.stub(Zotero.Attachments, 'addAvailableFiles').resolves();
 			let item = { itemType: 'webpage', title: 'Page', url: 'https://example.com/' + Zotero.Utilities.randomString() };
@@ -1016,6 +1032,25 @@ describe("MCP tools", function () {
 			assert.isTrue(search.deleted);
 			({ savedSearches } = await call('zotero_list_saved_searches', { inTrash: true }));
 			assert.include(savedSearches.map(each => each.key), created.key);
+		});
+		
+		it("should reject invalid condition values without saving a broken search", async function () {
+			let beforeCount = Zotero.Searches.getByLibrary(Zotero.Libraries.userLibraryID).length;
+			assert.match(
+				await callForError('zotero_add_saved_search', {
+					name: 'Broken',
+					conditions: [{ condition: 'attachmentStorageType', operator: 'is', value: 'stored' }],
+				}),
+				/attachmentStorageType takes storedFile, linkedFile, webLink/
+			);
+			assert.match(
+				await callForError('zotero_add_saved_search', {
+					name: 'Broken',
+					conditions: [{ condition: 'itemType', operator: 'is', value: 'paper' }],
+				}),
+				/Unknown itemType "paper"/
+			);
+			assert.lengthOf(Zotero.Searches.getByLibrary(Zotero.Libraries.userLibraryID), beforeCount);
 		});
 		
 		it("should give back a search made in Zotero as the tools take it, and keep its options when updated", async function () {
@@ -1729,6 +1764,19 @@ describe("MCP tools", function () {
 				/Give parentItem/
 			);
 		});
+		
+		it("should keep undo and title if recognizing a standalone file throws", async function () {
+			sinon.stub(Permissions, '_ask').resolves('allow');
+			sinon.stub(Zotero.RecognizeDocument, 'recognizeItems').rejects(new Error('PDF failed'));
+			let file = getTestDataDirectory();
+			file.append('test.pdf');
+			let result = await call('zotero_add_attachment', { path: file.path, title: 'Custom standalone' });
+			assert.equal(result.identification, 'notFound');
+			assert.equal(result.attachment.title, 'Custom standalone');
+			let attachment = Zotero.Items.getByLibraryAndKey(Zotero.Libraries.userLibraryID, result.attachment.key);
+			assert.isTrue(await Zotero.UndoHistory.undo());
+			assert.isTrue(attachment.deleted);
+		});
 	});
 	
 	describe("zotero_trash and zotero_restore_from_trash", function () {
@@ -2237,6 +2285,20 @@ describe("MCP tools", function () {
 		it("should not import what isn't in an import format", async function () {
 			assert.match(await callForError('zotero_import', { text: 'just some words' }), /isn't in a format/);
 			assert.match(await callForError('zotero_import', { path: 'relative.bib' }), /isn't an absolute path/);
+		});
+		
+		it("should erase an empty auto-created collection when a slow import fails after the deadline", async function () {
+			let path = PathUtils.join(await getTempDirectory(), 'Slow fail.ris');
+			await IOUtils.copy(getTestDataDirectory().path + '/book_and_child_note.ris', path);
+			let deferred = Zotero.Promise.defer();
+			sinon.stub(Zotero.Translate.Import.prototype, 'translate').returns(deferred.promise);
+			let result = await withBudget(200, () => call('zotero_import', { path }));
+			assert.equal(result.status, 'pending');
+			let collection = Zotero.Collections.getByLibraryAndKey(Zotero.Libraries.userLibraryID, result.collectionKey);
+			assert.ok(collection);
+			
+			deferred.reject(new Error('Import blew up'));
+			await waitForCallback(() => !Zotero.Collections.getByLibraryAndKey(Zotero.Libraries.userLibraryID, result.collectionKey));
 		});
 	});
 	
