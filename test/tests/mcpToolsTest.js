@@ -553,6 +553,24 @@ describe("MCP tools", function () {
 			assert.equal(result.results[0].fileSearch, 'pending');
 			assert.match(result.notice, /still looking/);
 		});
+		
+		it("should skip file search in a group library where file editing is disabled", async function () {
+			let group = await createGroup({ editable: true, filesEditable: false });
+			try {
+				let search = sinon.stub(Zotero.Attachments, 'addAvailableFiles').resolves();
+				let result = await call('zotero_add_items', {
+					items: [{ itemType: 'webpage', title: 'Group page', url: 'https://example.com/' + Zotero.Utilities.randomString() }],
+					findFiles: true,
+					libraryID: group.libraryID,
+				});
+				assert.isFalse(search.called);
+				assert.notProperty(result.results[0], 'fileSearch');
+				assert.notProperty(result, 'notice');
+			}
+			finally {
+				await group.eraseTx();
+			}
+		});
 	});
 	
 	describe("zotero_update_items", function () {
@@ -567,6 +585,21 @@ describe("MCP tools", function () {
 			let { items } = await call('zotero_update_items', { changes: [{ key: annotation.key, addTags: ['figure'] }] });
 			assert.equal(items[0].key, annotation.key);
 			assert.deepEqual(annotation.getTags(), [{ tag: 'figure' }]);
+		});
+		
+		it("should refuse to edit a child of a trashed item", async function () {
+			let parent = await createArticle();
+			let note = await createDataObject('item', { itemType: 'note', parentID: parent.id, note: '<p>Hi</p>' });
+			parent.deleted = true;
+			await parent.saveTx();
+			assert.match(
+				await callForError('zotero_update_items', { changes: [{ key: note.key, addTags: ['x'] }] }),
+				new RegExp(`No item ${note.key}`)
+			);
+			assert.match(
+				await callForError('zotero_edit_note', { itemKey: note.key, markdown: 'More' }),
+				new RegExp(`No item ${note.key}`)
+			);
 		});
 		
 		it("should change several items in one step the user can undo", async function () {
@@ -891,6 +924,48 @@ describe("MCP tools", function () {
 			await call('zotero_delete_tags', { tags: [tag] });
 			assert.deepEqual(item.getTags(), [{ tag: 'kept' }]);
 			assert.isFalse(Zotero.Tags.getColor(libraryID, tag));
+		});
+		
+		it("should rename and delete a colored tag with no items", async function () {
+			let oldTag = Zotero.Utilities.randomString();
+			let newTag = Zotero.Utilities.randomString();
+			let libraryID = Zotero.Libraries.userLibraryID;
+			await call('zotero_set_tag_color', { tag: oldTag, color: 'blue' });
+			try {
+				let renamed = await call('zotero_rename_tags', { tags: [oldTag], newName: newTag });
+				assert.equal(renamed.itemCount, 0);
+				assert.isFalse(Zotero.Tags.getColor(libraryID, oldTag));
+				assert.equal(Zotero.Tags.getColor(libraryID, newTag).color, '#2EA8E5');
+				
+				let deleted = await call('zotero_delete_tags', { tags: [newTag] });
+				assert.equal(deleted.itemCount, 0);
+				assert.isFalse(Zotero.Tags.getColor(libraryID, newTag));
+			}
+			finally {
+				await Zotero.Tags.setColor(libraryID, oldTag, false);
+				await Zotero.Tags.setColor(libraryID, newTag, false);
+			}
+		});
+		
+		it("should reject tag changes on non-editable group items", async function () {
+			let group = await createGroup({ editable: true, filesEditable: true });
+			try {
+				let libraryID = group.libraryID;
+				let tag = Zotero.Utilities.randomString();
+				let attachment = await importFileAttachment('test.pdf', { libraryID });
+				attachment.addTag(tag);
+				await attachment.saveTx();
+				group.filesEditable = false;
+				await group.saveTx();
+				
+				let error = await callForError('zotero_rename_tags', {
+					tags: [tag], newName: 'renamed', libraryID,
+				});
+				assert.match(error, new RegExp(`1 non-editable item.*${attachment.key}`));
+			}
+			finally {
+				await group.eraseTx();
+			}
 		});
 	});
 	
