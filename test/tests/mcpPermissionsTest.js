@@ -161,6 +161,19 @@ describe("Zotero.MCP.Permissions", function () {
 		assert.isTrue(item.hasTag('a') && item.hasTag('b'));
 	});
 	
+	it("should ask separately for parallel calls with different paths", async function () {
+		// Only the first path is allowed
+		sinon.stub(Permissions, '_ask').callsFake(
+			async (clientID, permission, libraryID, { path }) => (path == '/tmp/a.ris' ? 'allow' : 'deny')
+		);
+		let [allowed, denied] = await Promise.allSettled([
+			Permissions.require('test-client', Permissions.WRITE_FILES, null, { path: '/tmp/a.ris' }),
+			Permissions.require('test-client', Permissions.WRITE_FILES, null, { path: '/tmp/b.ris' }),
+		]);
+		assert.equal(allowed.status, 'fulfilled');
+		assert.equal(denied.status, 'rejected');
+	});
+	
 	it("should be declared by tools only as known permissions, with a libraryID argument for library ones", async function () {
 		let { EDIT_LIBRARY, DELETE, EDIT_SETTINGS, INSTALL_STYLES } = Zotero.MCP.Permissions;
 		for (let tool of await Zotero.MCP.getTools()) {

@@ -94,7 +94,8 @@ Zotero.MCP.Permissions = new function () {
 		if (this.isGranted(clientID, permission, libraryID)) {
 			return;
 		}
-		let key = JSON.stringify([getOwner(clientID), target]);
+		// A dialog that names a path only answers for that path
+		let key = JSON.stringify([getOwner(clientID), target, path ?? null]);
 		// A call that joins an open dialog gets its answer, so the dialog closes at the deadline
 		// of the call that opened it
 		let answer = _pending.get(key);
