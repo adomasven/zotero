@@ -682,6 +682,33 @@ describe("MCP tools", function () {
 			assert.match(error, /director isn't a creator type of item type book/);
 		});
 		
+		it("should reject unparseable accessDate without clearing the existing value", async function () {
+			let a = await createArticle({ title: 'A' });
+			a.setField('accessDate', '2024-01-15');
+			await a.saveTx();
+			assert.match(
+				await callForError('zotero_update_items', { changes: [{ key: a.key, accessDate: 'yesterday' }] }),
+				/invalid value "yesterday" for accessDate/
+			);
+			assert.include(a.getField('accessDate'), '2024-01-15');
+		});
+		
+		it("should reject empty or whitespace-only creator names", async function () {
+			let a = await createArticle({ title: 'A' });
+			assert.match(
+				await callForError('zotero_update_items', {
+					changes: [{ key: a.key, creators: [{ creatorType: 'author', lastName: '' }] }],
+				}),
+				/Invalid arguments/
+			);
+			assert.match(
+				await callForError('zotero_update_items', {
+					changes: [{ key: a.key, creators: [{ creatorType: 'author', lastName: '   ' }] }],
+				}),
+				/creator name must not be empty/
+			);
+		});
+		
 		it("should set a base field by the item type's own name for it", async function () {
 			let section = await createDataObject('item', { itemType: 'bookSection' });
 			await call('zotero_update_items', {
@@ -1129,6 +1156,15 @@ describe("MCP tools", function () {
 			assert.lengthOf(result.annotations, 0);
 		});
 		
+		it("should omit null annotationColor from zotero_get_notes output", async function () {
+			let attachment = await importFileAttachment('test.pdf');
+			let colorless = await createAnnotation('highlight', attachment);
+			await Zotero.DB.queryAsync('UPDATE itemAnnotations SET color=NULL WHERE itemID=?', colorless.id);
+			await colorless.reload(null, true);
+			let result = await call('zotero_get_notes', { itemKeys: [colorless.key] });
+			assert.notProperty(result.annotations[0], 'annotationColor');
+		});
+		
 		it("should stop after the key that passes its size limit, and give the rest as nextItemKeys", async function () {
 			let notes = [];
 			for (let i = 0; i < 3; i++) {
@@ -1476,6 +1512,31 @@ describe("MCP tools", function () {
 			assert.deepEqual(result.pages, [{ page: 3, text: pages[2] }]);
 			assert.notProperty(result, 'nextPage');
 			assert.notProperty(result, 'outline');
+		});
+		
+		it("should reject offset 0 on a PDF", async function () {
+			let attachment = await importFileAttachment('test.pdf');
+			await setText(attachment, ['Page 1']);
+			assert.match(
+				await callForError('zotero_read_text', { itemKey: attachment.key, offset: 0 }),
+				/is a PDF\. Read it by page\./
+			);
+		});
+		
+		it("should stop cleanly past indexed pages when the PDF file isn't on this computer", async function () {
+			let attachment = await importFileAttachment('test.pdf');
+			await setText(attachment, ['Page 1'], { indexedPages: 1, totalPages: 3 });
+			await IOUtils.remove(attachment.getFilePath());
+			
+			let partial = await call('zotero_read_text', { itemKey: attachment.key });
+			assert.deepEqual(partial.pages, [{ page: 1, text: 'Page 1' }]);
+			assert.notProperty(partial, 'nextPage');
+			assert.match(partial.notice, /Stopped at page 1 because the file .* isn't on this computer/);
+			
+			assert.match(
+				await callForError('zotero_read_text', { itemKey: attachment.key, startPage: 2 }),
+				/isn't on this computer, so pages past 1 can't be read/
+			);
 		});
 		
 		it("should wait for the outline only until the deadline, and have it later", async function () {
@@ -2078,6 +2139,11 @@ describe("MCP tools", function () {
 			let item = await createArticle();
 			assert.match(await callForError('zotero_open', { itemKey: item.key }), /has no PDF, EPUB or snapshot/);
 			assert.match(await callForError('zotero_close', { tabIDs: ['nope'] }), /No tab nope/);
+		});
+		
+		it("should reject empty tabID or windowID strings in zotero_close", async function () {
+			assert.match(await callForError('zotero_close', { tabIDs: [''] }), /Invalid arguments/);
+			assert.match(await callForError('zotero_close', { windowIDs: [''] }), /Invalid arguments/);
 		});
 		
 		it("should throw with open tab details when a library tab times out", async function () {
