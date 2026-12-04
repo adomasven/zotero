@@ -59,10 +59,17 @@ Zotero.MCP.Permissions = new function () {
 	this.DELETE = 'delete';
 	this.EDIT_SETTINGS = 'editSettings';
 	this.INSTALL_STYLES = 'installStyles';
+	this.READ_FILES = 'readFiles';
 	this.WRITE_FILES = 'writeFiles';
 	
-	// How long DELETE is allowed for at a time
+	// How long temporary permissions (DELETE, READ_FILES, WRITE_FILES) are allowed at a time
 	this.TEMPORARY_GRANT = 60 * 60 * 1000;
+	
+	this.isTemporary = function (permission) {
+		return permission == this.DELETE
+			|| permission == this.READ_FILES
+			|| permission == this.WRITE_FILES;
+	};
 	
 	// Open dialogs, keyed by grant, so parallel calls needing the same grant share one
 	let _pending = new Map();
@@ -76,10 +83,13 @@ Zotero.MCP.Permissions = new function () {
 	 * @param {Object} call - The tool call's context
 	 * @param {AbortSignal} call.signal - Aborted when MCP is turned off, which closes the dialog
 	 * @param {Number} call.deadline - Date.now() time at which the dialog closes, as no answer
+	 * @param {String} [call.path] - Target file path, for READ_FILES / WRITE_FILES prompts
+	 * @param {Boolean} [call.replace] - True when WRITE_FILES will overwrite an existing file
+	 * @param {Boolean} [call.rename] - True when WRITE_FILES will rename an existing file
 	 * @throws {Zotero.MCP.ToolError} If the user denies it or doesn't answer, or MCP is turned
 	 *     off
 	 */
-	this.require = async function (clientID, permission, libraryID, { signal, deadline }) {
+	this.require = async function (clientID, permission, libraryID, { signal, deadline, path, replace, rename }) {
 		let target = getTarget(permission, libraryID);
 		if (this.isGranted(clientID, permission, libraryID)) {
 			return;
@@ -89,7 +99,7 @@ Zotero.MCP.Permissions = new function () {
 		// of the call that opened it
 		let answer = _pending.get(key);
 		if (!answer) {
-			answer = this._ask(clientID, permission, libraryID, { signal, deadline });
+			answer = this._ask(clientID, permission, libraryID, { signal, deadline, path, replace, rename });
 			_pending.set(key, answer);
 			answer.finally(() => _pending.delete(key));
 		}
@@ -97,13 +107,13 @@ Zotero.MCP.Permissions = new function () {
 		if (signal?.aborted) {
 			throw new Zotero.MCP.ToolError('AI app access was turned off in Zotero, so nothing was changed.');
 		}
-		let description = describe(permission, libraryID);
+		let description = describe(permission, libraryID, { path, replace, rename });
 		switch (answer) {
 			case 'allow':
 				return;
 			
 			case 'extra': {
-				let until = permission == this.DELETE ? Date.now() + this.TEMPORARY_GRANT : null;
+				let until = this.isTemporary(permission) ? Date.now() + this.TEMPORARY_GRANT : null;
 				this.grant(clientID, permission, libraryID, until);
 				return;
 			}
@@ -218,7 +228,7 @@ Zotero.MCP.Permissions = new function () {
 	 * @return {Promise<String|null>} 'allow', 'extra' (Always Allow, or Allow for 1 Hour for
 	 *     DELETE), 'deny', or null if nobody answered in time or the signal was aborted
 	 */
-	this._ask = function (clientID, permission, libraryID, { signal, deadline }) {
+	this._ask = function (clientID, permission, libraryID, { signal, deadline, path, replace, rename }) {
 		let { promise, resolve } = Promise.withResolvers();
 		let app = Zotero.MCP.Apps.getForClient(clientID);
 		let { PromptUtils } = ChromeUtils.importESModule('resource://gre/modules/PromptUtils.sys.mjs');
@@ -231,12 +241,12 @@ Zotero.MCP.Permissions = new function () {
 			title: Zotero.ftl.formatValueSync('mcp-consent-title'),
 			text: Zotero.ftl.formatValueSync('mcp-consent-text', {
 				app: Zotero.MCP.Apps.getDisplayName(clientID),
-				action: describe(permission, libraryID),
+				action: describe(permission, libraryID, { path, replace, rename }),
 			}),
 			button0Label: Zotero.ftl.formatValueSync('general-allow'),
 			button1Label: Zotero.ftl.formatValueSync('general-deny'),
 			button2Label: Zotero.ftl.formatValueSync(
-				permission == this.DELETE ? 'mcp-consent-allow-hour' : 'general-always-allow'
+				this.isTemporary(permission) ? 'mcp-consent-allow-hour' : 'general-always-allow'
 			),
 			defaultButtonNum: 0,
 			buttonNumClicked: 1,
@@ -274,9 +284,12 @@ Zotero.MCP.Permissions = new function () {
 	};
 	
 	function getTarget(permission, libraryID) {
-		let { EDIT_SETTINGS, INSTALL_STYLES, WRITE_FILES } = Zotero.MCP.Permissions;
+		let { EDIT_SETTINGS, INSTALL_STYLES, READ_FILES, WRITE_FILES } = Zotero.MCP.Permissions;
 		// Not per library
-		if (permission == EDIT_SETTINGS || permission == INSTALL_STYLES || permission == WRITE_FILES) {
+		if (permission == EDIT_SETTINGS
+				|| permission == INSTALL_STYLES
+				|| permission == READ_FILES
+				|| permission == WRITE_FILES) {
 			return permission;
 		}
 		if (permission != Zotero.MCP.Permissions.EDIT_LIBRARY
@@ -292,14 +305,25 @@ Zotero.MCP.Permissions = new function () {
 	/**
 	 * What the permission allows, to complete "wants to …" and "permission to …"
 	 */
-	function describe(permission, libraryID) {
+	function describe(permission, libraryID, { path, replace, rename } = {}) {
 		if (permission == Zotero.MCP.Permissions.EDIT_SETTINGS) {
 			return Zotero.ftl.formatValueSync('mcp-permission-edit-settings');
 		}
 		if (permission == Zotero.MCP.Permissions.INSTALL_STYLES) {
 			return Zotero.ftl.formatValueSync('mcp-permission-install-styles');
 		}
+		if (permission == Zotero.MCP.Permissions.READ_FILES) {
+			return path
+				? Zotero.ftl.formatValueSync('mcp-permission-read-file', { path })
+				: Zotero.ftl.formatValueSync('mcp-permission-read-files');
+		}
 		if (permission == Zotero.MCP.Permissions.WRITE_FILES) {
+			if (path) {
+				let id = rename
+					? 'mcp-permission-rename-file'
+					: replace ? 'mcp-permission-replace-file' : 'mcp-permission-write-file';
+				return Zotero.ftl.formatValueSync(id, { path });
+			}
 			return Zotero.ftl.formatValueSync('mcp-permission-write-files');
 		}
 		let library = Zotero.Libraries.get(libraryID).name;

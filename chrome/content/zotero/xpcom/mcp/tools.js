@@ -1898,7 +1898,8 @@ Zotero.MCP.Tools = new function () {
 	 */
 	this.addAttachment = async function ({
 		parentItem: parentKey, url, path, linkFile = false, title, collectionKey, libraryID,
-	}, { clientID, deadline }) {
+	}, call) {
+		let { clientID, deadline } = call;
 		libraryID = getLibraryID(libraryID);
 		let library = Zotero.Libraries.get(libraryID);
 		if (!library.editable || !library.filesEditable) {
@@ -1917,7 +1918,7 @@ Zotero.MCP.Tools = new function () {
 			if (url) {
 				throw new Zotero.MCP.ToolError('Give parentItem to attach a file from a URL');
 			}
-			return addStandaloneFile({ path, linkFile, title, collectionKey, libraryID }, { clientID, deadline });
+			return addStandaloneFile({ path, linkFile, title, collectionKey, libraryID }, call);
 		}
 		if (collectionKey) {
 			throw new Zotero.MCP.ToolError("Give collectionKey only without parentItem. A file is in its parent's collections.");
@@ -1977,7 +1978,15 @@ Zotero.MCP.Tools = new function () {
 			if (info?.type != 'regular') {
 				throw new Zotero.MCP.ToolError(`There's no file at ${path} on this computer.`);
 			}
+			await Zotero.MCP.Permissions.require(clientID, Zotero.MCP.Permissions.READ_FILES, null, { ...call, path });
 			if (linkFile) {
+				if (Zotero.Attachments.shouldAutoRenameFile(true, libraryID)
+						&& !parent.numNonHTMLFileAttachments()
+						&& await Zotero.Attachments.getRenamedFileBaseNameIfAllowedType(parent, path)) {
+					await Zotero.MCP.Permissions.require(
+						clientID, Zotero.MCP.Permissions.WRITE_FILES, null, { ...call, path, rename: true }
+					);
+				}
 				attachment = await finish(await Zotero.Attachments.linkFromFile({
 					file: path,
 					parentItemID: parent.id,
@@ -2009,11 +2018,21 @@ Zotero.MCP.Tools = new function () {
 	 * The file and its new parent become one undo step once identifying ends, which can be
 	 * after the call's deadline.
 	 */
-	async function addStandaloneFile({ path, linkFile, title, collectionKey, libraryID }, { clientID, deadline }) {
+	async function addStandaloneFile({ path, linkFile, title, collectionKey, libraryID }, call) {
+		let { clientID, deadline } = call;
 		let collection = collectionKey ? getCollection(libraryID, collectionKey) : null;
 		let info = await statPath(path);
 		if (info?.type != 'regular') {
 			throw new Zotero.MCP.ToolError(`There's no file at ${path} on this computer.`);
+		}
+		await Zotero.MCP.Permissions.require(clientID, Zotero.MCP.Permissions.READ_FILES, null, { ...call, path });
+		if (linkFile && Zotero.Attachments.shouldAutoRenameFile(true, libraryID)) {
+			let mimeType = await Zotero.MIME.getMIMETypeFromFile(path);
+			if (Zotero.Attachments.isRenameAllowedForType(mimeType, libraryID)) {
+				await Zotero.MCP.Permissions.require(
+					clientID, Zotero.MCP.Permissions.WRITE_FILES, null, { ...call, path, rename: true }
+				);
+			}
 		}
 		let options = {
 			file: path,
@@ -2978,7 +2997,8 @@ Zotero.MCP.Tools = new function () {
 	 */
 	this.import = async function ({
 		path, text, collectionKey, newCollection, linkFiles = false, libraryID,
-	}, { clientID, deadline }) {
+	}, call) {
+		let { clientID, deadline } = call;
 		libraryID = getLibraryID(libraryID);
 		if (!path == !text?.trim()) {
 			throw new Zotero.MCP.ToolError('Give path or text');
@@ -3003,6 +3023,7 @@ Zotero.MCP.Tools = new function () {
 			if (info?.type != 'regular') {
 				throw new Zotero.MCP.ToolError(`There's no file at ${path} on this computer.`);
 			}
+			await Zotero.MCP.Permissions.require(clientID, Zotero.MCP.Permissions.READ_FILES, null, { ...call, path });
 			translation.setLocation(Zotero.File.pathToFile(path));
 			name = PathUtils.filename(path).replace(/\.[^.]*$/, '') || PathUtils.filename(path);
 		}
@@ -3149,10 +3170,21 @@ Zotero.MCP.Tools = new function () {
 							+ 'or an export with its files.'
 				);
 			}
+			if (!includeFiles) {
+				let ext = Zotero.File.getExtension(path).toLowerCase();
+				let expected = translator.target ? [translator.target.toLowerCase()] : ['html', 'txt'];
+				if (!expected.includes(ext)) {
+					throw new Zotero.MCP.ToolError(
+						`${translator.label} exports must use ${expected.map(e => '.' + e).join(' or ')}`
+					);
+				}
+			}
 			if ((await statPath(PathUtils.parent(path)))?.type != 'directory') {
 				throw new Zotero.MCP.ToolError(`There's no folder ${PathUtils.parent(path)} to write to.`);
 			}
-			await Zotero.MCP.Permissions.require(call.clientID, Zotero.MCP.Permissions.WRITE_FILES, null, call);
+			await Zotero.MCP.Permissions.require(call.clientID, Zotero.MCP.Permissions.WRITE_FILES, null, {
+				...call, path, replace: !!existing,
+			});
 			translation.setLocation(Zotero.File.pathToFile(path));
 			// With its files, the export is a folder named by the path, as with File → Export
 			if (includeFiles) {

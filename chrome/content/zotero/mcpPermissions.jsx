@@ -103,6 +103,7 @@ var Zotero_MCP_Permissions = { // eslint-disable-line no-unused-vars
 		return [
 			['mcp-permissions-settings', Zotero.MCP.Permissions.EDIT_SETTINGS],
 			['mcp-permissions-styles', Zotero.MCP.Permissions.INSTALL_STYLES],
+			['mcp-permissions-read-files', Zotero.MCP.Permissions.READ_FILES],
 			['mcp-permissions-files', Zotero.MCP.Permissions.WRITE_FILES],
 		];
 	},
@@ -177,8 +178,8 @@ var Zotero_MCP_Permissions = { // eslint-disable-line no-unused-vars
 	setAllowed(permission, libraryID, allowed) {
 		let { Permissions } = Zotero.MCP;
 		if (allowed) {
-			// Like the consent dialog, moving to the trash is only allowed for an hour
-			let until = permission == Permissions.DELETE ? Date.now() + Permissions.TEMPORARY_GRANT : null;
+			// Like the consent dialog, temporary permissions are only allowed for an hour
+			let until = Permissions.isTemporary(permission) ? Date.now() + Permissions.TEMPORARY_GRANT : null;
 			Permissions.grant(this.clientID, permission, libraryID, until);
 		}
 		else {

@@ -1651,10 +1651,11 @@ describe("MCP tools", function () {
 		});
 		
 		it("should attach a file from this computer", async function () {
-			sinon.stub(Permissions, '_ask').resolves('allow');
+			let ask = sinon.stub(Permissions, '_ask').resolves('allow');
 			let file = getTestDataDirectory();
 			file.append('test.pdf');
 			let result = await call('zotero_add_attachment', { parentItem: parent.key, path: file.path });
+			assert.isTrue(ask.calledWithMatch('test-client', Permissions.READ_FILES, null, { path: file.path }));
 			let attachment = Zotero.Items.getByLibraryAndKey(parent.libraryID, result.attachment.key);
 			assert.equal(attachment.parentID, parent.id);
 			assert.isTrue(await attachment.fileExists());
@@ -1664,6 +1665,25 @@ describe("MCP tools", function () {
 			let missing = PathUtils.join(PathUtils.parent(file.path), 'missing.pdf');
 			error = await callForError('zotero_add_attachment', { parentItem: parent.key, path: missing });
 			assert.match(error, /There's no file at/);
+		});
+		
+		it("should ask for writeFiles when linking a file that will be auto-renamed", async function () {
+			let ask = sinon.stub(Permissions, '_ask').resolves('allow');
+			let dir = await getTempDirectory();
+			let copyPath = PathUtils.join(dir, 'paper.pdf');
+			await IOUtils.copy(PathUtils.join(getTestDataDirectory().path, 'test.pdf'), copyPath);
+			let prevLinked = Zotero.Prefs.get('autoRenameFiles.linked');
+			Zotero.Prefs.set('autoRenameFiles.linked', true);
+			try {
+				await call('zotero_add_attachment', { parentItem: parent.key, path: copyPath, linkFile: true });
+				assert.isTrue(ask.calledWithMatch('test-client', Permissions.READ_FILES, null, { path: copyPath }));
+				assert.isTrue(ask.calledWithMatch(
+					'test-client', Permissions.WRITE_FILES, null, { path: copyPath, rename: true }
+				));
+			}
+			finally {
+				Zotero.Prefs.set('autoRenameFiles.linked', prevLinked);
+			}
 		});
 		
 		it("should add a file without a parent, identify it in a collection, and undo both", async function () {
@@ -2206,6 +2226,7 @@ describe("MCP tools", function () {
 			let path = PathUtils.join(await getTempDirectory(), 'Reading list.ris');
 			await IOUtils.copy(getTestDataDirectory().path + '/book_and_child_note.ris', path);
 			let result = await call('zotero_import', { path });
+			assert.isTrue(Permissions._ask.calledWithMatch('test-client', Permissions.READ_FILES, null, { path }));
 			let collection = Zotero.Collections.getByLibraryAndKey(Zotero.Libraries.userLibraryID, result.collectionKey);
 			assert.equal(collection.name, 'Reading list');
 			assert.deepEqual(result.items.map(item => item.title), ['Parent']);
@@ -2246,19 +2267,42 @@ describe("MCP tools", function () {
 		it("should ask to write a new file, and not replace one", async function () {
 			let path = PathUtils.join(await getTempDirectory(), 'export.ris');
 			let result = await call('zotero_export', { format: 'RIS', itemKeys: [item.key], path });
-			assert.isTrue(ask.calledOnceWith('test-client', Permissions.WRITE_FILES));
+			assert.isTrue(ask.calledOnce);
+			assert.isTrue(ask.calledWithMatch('test-client', Permissions.WRITE_FILES, null, {
+				path, replace: false,
+			}));
 			assert.deepEqual(result, { libraryID: Zotero.Libraries.userLibraryID, format: 'RIS', path, status: 'written' });
 			assert.include(await Zotero.File.getContentsAsync(path), 'TI  - A study of things');
 			
 			assert.match(await callForError('zotero_export', { format: 'RIS', itemKeys: [item.key], path }), /already exists/);
 			
-			result = await call('zotero_export', { format: 'CSL JSON', itemKeys: [item.key], path, overwrite: true });
+			result = await call('zotero_export', { format: 'RIS', itemKeys: [item.key], path, overwrite: true });
+			assert.isTrue(ask.calledWithMatch('test-client', Permissions.WRITE_FILES, null, {
+				path, replace: true,
+			}));
 			assert.equal(result.status, 'written');
-			assert.equal(JSON.parse(await Zotero.File.getContentsAsync(path))[0].title, 'A study of things');
+			assert.include(await Zotero.File.getContentsAsync(path), 'TI  - A study of things');
 			assert.match(
 				await callForError('zotero_export', { format: 'RIS', itemKeys: [item.key], path: PathUtils.parent(path), overwrite: true }),
 				/only a file can be overwritten/
 			);
+		});
+		
+		it("should reject export paths whose extension doesn't match the format", async function () {
+			let dir = await getTempDirectory();
+			assert.match(
+				await callForError('zotero_export', {
+					format: 'CSL JSON', itemKeys: [item.key], path: PathUtils.join(dir, 'export.ris'),
+				}),
+				/CSL JSON exports must use \.json/
+			);
+			assert.match(
+				await callForError('zotero_export', {
+					format: 'RIS', itemKeys: [item.key], path: PathUtils.join(dir, 'evil.sh'),
+				}),
+				/RIS exports must use \.ris/
+			);
+			assert.isFalse(ask.called);
 		});
 		
 		it("should say when it's still writing a file at the deadline", async function () {
