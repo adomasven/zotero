@@ -41,6 +41,8 @@ Items are referred to by key, in the library given by the libraryID argument, by
 Library, as in the Zotero web and local APIs. A tool that reads several returns the keys that
 don't exist, or are in the trash, as missing; a tool that changes things throws for them.
 
+See README.md in this directory for the MCP server and tool design rules.
+
 */
 
 Zotero.MCP.Tools = new function () {
@@ -1323,6 +1325,8 @@ Zotero.MCP.Tools = new function () {
 				attachmentIDs.add(annotation.parentID);
 			}
 		}
+		// Render sequentially rather than queueing every PDF up front, so we stop starting new
+		// ones once the deadline is reached
 		let unfinishedIDs = new Set(attachmentIDs);
 		for (let id of attachmentIDs) {
 			if (Date.now() >= deadline) {
@@ -3245,6 +3249,7 @@ Zotero.MCP.Tools = new function () {
 							+ 'or an export with its files.'
 				);
 			}
+			// Require the translator's extension so a text export can't overwrite arbitrary files
 			if (!includeFiles) {
 				let ext = Zotero.File.getExtension(path).toLowerCase();
 				let expected = translator.target ? [translator.target.toLowerCase()] : ['html', 'txt'];

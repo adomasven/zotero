@@ -1488,9 +1488,6 @@ async function startHTTPServer(port = null) {
 }
 
 /**
- * Send a request to Zotero's MCP endpoint, like zotero-mcp-stdio does
- */
-/**
  * POST a JSON-RPC message to /mcp, with the protocol version in a request's _meta and the
  * request metadata headers, as zotero-mcp-stdio sends them. A header given as null is left out.
  */

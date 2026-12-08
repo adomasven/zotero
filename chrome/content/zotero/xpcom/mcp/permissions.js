@@ -34,8 +34,9 @@ they need in tools.json, and Zotero.MCP.callTool() calls require() before runnin
 - DELETE: move items or collections in one library to the trash
 - EDIT_SETTINGS: change Zotero settings
 - INSTALL_STYLES: install citation styles from the Zotero Style Repository
-- WRITE_FILES: write files on the user's computer, asked for by the tool itself only when it
-  writes one (zotero_export with a path)
+- READ_FILES: read files from the user's computer (zotero_add_attachment, zotero_import)
+- WRITE_FILES: write or rename files on the user's computer (zotero_export with a path, or
+  zotero_add_attachment when linkFile auto-renames the file on disk)
 
 Grants are stored per app, permission and library, in the mcp.clients pref as JSON:
 
@@ -46,9 +47,10 @@ Apps are identified by their MCP clientInfo name. Apps in Zotero.MCP.Apps are st
 their ID, so all the names an app gives share its grants; other apps under their name.
 
 A permission with no grant is asked for: a dialog offers Allow (this time only), Always Allow
-(Allow for 1 Hour for DELETE) and Deny. The dialog closes, as no answer, when MCP is turned
-off, or at the call's deadline (see Zotero.MCP.CALL_BUDGET) if nobody answers, so an answer
-doesn't come after the AI app has given up.
+(Allow for 1 Hour for DELETE, READ_FILES and WRITE_FILES) and Deny. File prompts name the
+target path, and parallel calls for different paths ask separately. The dialog closes, as no
+answer, when MCP is turned off, or at the call's deadline (see Zotero.MCP.CALL_BUDGET) if
+nobody answers, so an answer doesn't come after the AI app has given up.
 
 */
 
