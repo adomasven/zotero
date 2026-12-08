@@ -171,9 +171,17 @@ Zotero.MCP.Apps = new function () {
 			},
 			{
 				// VS Code's default for user servers is now Copilot's global configuration, which
-				// the Copilot CLI also reads. VS Code identifies itself, not Copilot.
+				// the Copilot CLI also reads. VS Code 1.149's Copilot agent runtime, which starts
+				// these servers, names itself "vscode-agent-host"; Copilot CLI 1.0.117 sends
+				// "copilot-cli", older versions "github-copilot-developer".
 				id: 'vscode',
-				clientNames: ['Visual Studio Code', 'Visual Studio Code - Insiders', 'github-copilot-developer'],
+				clientNames: [
+					'Visual Studio Code',
+					'Visual Studio Code - Insiders',
+					'vscode-agent-host',
+					'copilot-cli',
+					'github-copilot-developer',
+				],
 				name: 'VS Code and Copilot CLI',
 				install: [
 					{ mac: 'Visual Studio Code.app' },
@@ -205,8 +213,10 @@ Zotero.MCP.Apps = new function () {
 				entry: stdio,
 			},
 			{
+				// The CLI (agy 1.5.26) sends "antigravity-cli" when signed in, "antigravity-client"
+				// when not
 				id: 'antigravity',
-				clientNames: ['antigravity-client'],
+				clientNames: ['antigravity-client', 'antigravity-cli'],
 				name: 'Antigravity',
 				install: [
 					{ mac: 'Antigravity.app' },

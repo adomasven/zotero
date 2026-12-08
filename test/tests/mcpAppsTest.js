@@ -32,6 +32,9 @@ describe("Zotero.MCP.Apps", function () {
 		it("should give known apps' product names", function () {
 			assert.equal(Apps.getDisplayName('codex-mcp-client'), 'ChatGPT and Codex');
 			assert.equal(Apps.getDisplayName('Visual Studio Code'), 'VS Code and Copilot CLI');
+			assert.equal(Apps.getDisplayName('vscode-agent-host'), 'VS Code and Copilot CLI');
+			assert.equal(Apps.getDisplayName('copilot-cli'), 'VS Code and Copilot CLI');
+			assert.equal(Apps.getDisplayName('antigravity-cli'), 'Antigravity');
 			// Qwen Code's name includes the server's name
 			assert.equal(Apps.getDisplayName('qwen-cli-mcp-client-my-zotero'), 'Qwen Code');
 			assert.equal(Apps.getDisplayName('some-agent'), 'some-agent');
