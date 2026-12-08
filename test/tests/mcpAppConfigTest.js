@@ -34,15 +34,17 @@ describe("Zotero.MCP.AppConfig", function () {
 		
 		it("should count an entry under another name as connected, and not add a second", async function () {
 			let app = getApp('cursor');
-			await IOUtils.writeJSON(app.config, { mcpServers: { 'my-zotero': { command: '/elsewhere/zotero-mcp-stdio' } } });
+			let config = { mcpServers: { 'my-zotero': { command: '/elsewhere/zotero-mcp-stdio', args: ['--profile', 'x'] } } };
+			await IOUtils.writeJSON(app.config, config);
 			assert.equal(await AppConfig.getStatus(app), AppConfig.STATUS_CONNECTED);
 			await AppConfig.connect(app);
-			assert.deepEqual(Object.keys((await IOUtils.readJSON(app.config)).mcpServers), ['my-zotero']);
+			assert.deepEqual(await IOUtils.readJSON(app.config), config);
 		});
 		
 		it("should not replace a different server named zotero", async function () {
 			let app = getApp('cursor');
-			await IOUtils.writeJSON(app.config, { mcpServers: { zotero: { command: 'npx', args: ['zotero-mcp'] } } });
+			let config = { mcpServers: { zotero: { command: 'npx', args: ['zotero-mcp'] } } };
+			await IOUtils.writeJSON(app.config, config);
 			assert.equal(await AppConfig.getStatus(app), AppConfig.STATUS_CONFLICT);
 			let error;
 			try {
@@ -52,7 +54,7 @@ describe("Zotero.MCP.AppConfig", function () {
 				error = e;
 			}
 			assert.ok(error);
-			assert.equal((await IOUtils.readJSON(app.config)).mcpServers.zotero.command, 'npx');
+			assert.deepEqual(await IOUtils.readJSON(app.config), config);
 		});
 	});
 
@@ -94,6 +96,8 @@ describe("Zotero.MCP.AppConfig", function () {
 		
 		it("should edit settings with comments and trailing commas, keeping the rest as it was", async function () {
 			let app = getApp('zed');
+			// On Windows, Zed's settings are under the real AppData
+			app.config = PathUtils.join(home, 'zed', 'settings.json');
 			let text = '// Zed settings\n{\n  "ui_font_size": 16, // big\n  "context_servers": {\n    /* none yet */\n  },\n}\n';
 			await IOUtils.makeDirectory(PathUtils.parent(app.config), { createAncestors: true });
 			await IOUtils.writeUTF8(app.config, text);

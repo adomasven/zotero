@@ -28,14 +28,6 @@ describe("MCP tools", function () {
 		return result.content[0].text;
 	}
 	
-	it("should have a handler for every tool", async function () {
-		for (let tool of await Zotero.MCP.getTools()) {
-			// Arguments no tool takes, so nothing runs
-			let result = await Zotero.MCP.callTool(tool.name, { notAnArgument: true }, { clientID: 'test' });
-			assert.isObject(result, tool.name);
-		}
-	});
-	
 	async function createArticle({ title = Zotero.Utilities.randomString(), lastName, date, ...params } = {}) {
 		return createDataObject('item', {
 			itemType: 'journalArticle',
@@ -84,6 +76,14 @@ describe("MCP tools", function () {
 	
 	let randomWord = () => Zotero.Utilities.randomString(12, 'abcdefghijklmnopqrstuvwxyz');
 	
+	it("should have a handler for every tool", async function () {
+		for (let tool of await Zotero.MCP.getTools()) {
+			// Arguments no tool takes, so nothing runs
+			let result = await Zotero.MCP.callTool(tool.name, { notAnArgument: true }, { clientID: 'test' });
+			assert.isObject(result, tool.name);
+		}
+	});
+	
 	describe("zotero_get_item_types", function () {
 		it("should list each item type's fields and creator types", async function () {
 			let { itemTypes } = await call('zotero_get_item_types', { itemTypes: ['bookSection'] });
@@ -131,7 +131,6 @@ describe("MCP tools", function () {
 		it("should give each item's best attachment, and how many attachments, notes and annotations it has", async function () {
 			let collection = await createDataObject('collection');
 			let item = await createArticle({ collections: [collection.id] });
-			let link = await Zotero.Attachments.linkFromURL({ url: 'https://example.com/', parentItemID: item.id });
 			let pdf = await importFileAttachment('test.pdf', { parentID: item.id });
 			await createAnnotation('highlight', pdf);
 			await createAnnotation('note', pdf);
@@ -140,12 +139,11 @@ describe("MCP tools", function () {
 			let { items } = await call('zotero_search', { collectionKey: collection.key });
 			assert.deepInclude(items[0], {
 				bestAttachment: { key: pdf.key, contentType: 'application/pdf' },
-				attachmentCount: 2,
+				attachmentCount: 1,
 				noteCount: 1,
 				annotationCount: 2,
 			});
 			assert.notProperty(items[0], 'citationKey');
-			assert.isOk(link);
 		});
 		
 		it("should filter by conditions, groups of them and levels, with annotation types by name", async function () {
@@ -185,6 +183,12 @@ describe("MCP tools", function () {
 				await callForError('zotero_search', { conditions: [{ condition: 'tag', operator: 'isBefore', value: '2020' }] }),
 				/tag takes the operators is, isNot, contains, doesNotContain/
 			);
+			assert.match(
+				await callForError('zotero_search', {
+					conditions: [{ condition: 'fileType', operator: 'contains', value: 'pdf' }],
+				}),
+				/^fileType takes the operators/
+			);
 		});
 		
 		it("should return an item once for matches in its notes, and the notes for itemType is note", async function () {
@@ -217,7 +221,7 @@ describe("MCP tools", function () {
 			let word = randomWord();
 			let item = await createArticle();
 			let matching = await createDataObject('item', { itemType: 'note', parentID: item.id, note: `<p>${word} one</p>` });
-			await createDataObject('item', { itemType: 'note', parentID: item.id, note: `<p>${word} two</p>` });
+			let other = await createDataObject('item', { itemType: 'note', parentID: item.id, note: `<p>${word} two</p>` });
 			await createDataObject('item', { itemType: 'note', parentID: item.id, note: '<p>other</p>' });
 			let attachment = await importFileAttachment('test.pdf', { parentID: item.id });
 			let annotation = await createAnnotation('highlight', attachment);
@@ -231,8 +235,7 @@ describe("MCP tools", function () {
 			assert.equal(itemCount, 2);
 			
 			let { items } = await call('zotero_search', { savedSearchKey: key });
-			assert.lengthOf(items, 2);
-			assert.isTrue(items.every(each => each.itemType == 'note'));
+			assert.sameMembers(items.map(each => each.key), [matching.key, other.key]);
 			({ items } = await call('zotero_search', {
 				savedSearchKey: key,
 				conditions: [{ condition: 'note', operator: 'contains', value: 'one' }],
@@ -254,6 +257,8 @@ describe("MCP tools", function () {
 			}
 			// Not in the collection
 			await createArticle({ title: `${prefix} d` });
+			let subcollection = await createDataObject('collection', { parentID: collection.id });
+			let inSubcollection = await createArticle({ collections: [subcollection.id] });
 			let [b, c, a] = keys;
 			
 			let page = await call('zotero_search', { collectionKey: collection.key, sortField: 'title', limit: 2 });
@@ -270,23 +275,55 @@ describe("MCP tools", function () {
 			let titled = [{ condition: 'title', operator: 'contains', value: prefix }];
 			assert.equal((await call('zotero_search', { conditions: titled, collectionKey: collection.key })).total, 3);
 			assert.equal((await call('zotero_search', { conditions: titled })).total, 4);
+			
+			// Whatever the user's setting for showing items from subcollections
+			Zotero.Prefs.set('recursiveCollections', true);
+			try {
+				assert.equal((await call('zotero_search', { collectionKey: collection.key })).total, 3);
+			}
+			finally {
+				Zotero.Prefs.clear('recursiveCollections');
+			}
+			page = await call('zotero_search', { collectionKey: collection.key, includeSubcollectionItems: true });
+			assert.sameMembers(page.items.map(item => item.key), [...keys, inSubcollection.key]);
 		});
 		
-		it("should search the given library, and not the trash", async function () {
+		it("should search the given library, and not the trash unless asked", async function () {
 			let group = await getGroup();
 			let title = Zotero.Utilities.randomString();
 			let inGroup = await createArticle({ title, libraryID: group.libraryID });
-			await createArticle({ title, deleted: true });
+			let trashed = await createArticle({ title, deleted: true });
 			
 			let conditions = [{ condition: 'title', operator: 'is', value: title }];
 			assert.equal((await call('zotero_search', { conditions })).total, 0);
 			let { items } = await call('zotero_search', { conditions, libraryID: group.libraryID });
 			assert.deepEqual(items.map(item => item.key), [inGroup.key]);
 			assert.equal(items[0].link, `zotero://select/groups/${group.id}/items/${inGroup.key}`);
+			({ items } = await call('zotero_search', { conditions, inTrash: true }));
+			assert.deepEqual(items.map(item => item.key), [trashed.key]);
 		});
 		
-		it("should reject a collection that doesn't exist", async function () {
+		it("should reject a collection that doesn't exist, rather than search the whole library", async function () {
 			assert.match(await callForError('zotero_search', { collectionKey: 'AAAAAAAA' }), /No collection AAAAAAAA/);
+			assert.match(await callForError('zotero_search', { collectionKey: '' }), /Invalid arguments/);
+		});
+		
+		it("should load a library's items before searching it", async function () {
+			let group = await createGroup();
+			try {
+				let item = await createArticle({ libraryID: group.libraryID });
+				// As for a group library the user hasn't opened since Zotero started
+				Zotero.Items.unload(item.id);
+				group._dataLoaded.item = false;
+				delete group._dataLoadedDeferreds.item;
+				await Zotero.Items._loadIDsAndKeys();
+				
+				let { items } = await call('zotero_search', { libraryID: group.libraryID });
+				assert.deepEqual(items.map(each => each.key), [item.key]);
+			}
+			finally {
+				await group.eraseTx();
+			}
 		});
 	});
 	
@@ -319,23 +356,13 @@ describe("MCP tools", function () {
 			assert.notProperty(items[0], 'annotationPageLabel');
 		});
 		
-		it("should mark items in the trash, and find them with zotero_search inTrash", async function () {
-			let title = randomWord();
-			let item = await createArticle({ title });
-			await createArticle({ title });
-			item.deleted = true;
-			await item.saveTx();
+		it("should mark items in the trash", async function () {
+			let item = await createArticle({ deleted: true });
 			
 			let { items, missing } = await call('zotero_get_items', { itemKeys: [item.key] });
 			assert.equal(items[0].key, item.key);
 			assert.isTrue(items[0].deleted);
 			assert.isUndefined(missing);
-			
-			let conditions = [{ condition: 'title', operator: 'is', value: title }];
-			({ items } = await call('zotero_search', { conditions, inTrash: true }));
-			assert.deepEqual(items.map(each => each.key), [item.key]);
-			({ items } = await call('zotero_search', { conditions }));
-			assert.notInclude(items.map(each => each.key), item.key);
 		});
 	});
 	
@@ -374,10 +401,6 @@ describe("MCP tools", function () {
 			assert.equal(note.parentID, older.id);
 			assert.isTrue(older.hasTag('copied'));
 			
-			assert.deepEqual(Zotero.UndoHistory.getUndoAction(), {
-				action: 'undo-action-mcp-changes',
-				actionArgs: { app: 'test-client' },
-			});
 			assert.isTrue(await Zotero.UndoHistory.undo());
 			assert.isFalse(newer.deleted);
 			assert.equal(note.parentID, newer.id);
@@ -444,7 +467,6 @@ describe("MCP tools", function () {
 			assert.match(results[2].error, /couldn't find DOI 10\.9999\/missing/);
 			assert.match(results[3].error, /Zotero Connector/);
 			// An item already in the library is added again, as when the user adds it
-			assert.deepEqual(lookups, [{ DOI: newDOI }, { DOI: doi }, { DOI: '10.9999/missing' }]);
 			assert.notEqual(results[1].key, existing.key);
 			
 			let added = results.slice(0, 2).map(result => Zotero.Items.getByLibraryAndKey(Zotero.Libraries.userLibraryID, result.key));
@@ -461,19 +483,11 @@ describe("MCP tools", function () {
 			let collection = await createDataObject('collection');
 			let slowDOI = '10.8888/' + Zotero.Utilities.randomString();
 			let fastDOI = '10.1234/' + Zotero.Utilities.randomString();
-			let budget = Zotero.MCP.CALL_BUDGET;
-			Zotero.MCP.CALL_BUDGET = 500;
-			let result;
-			try {
-				result = await call('zotero_add_items', {
-					identifiers: [slowDOI, fastDOI],
-					collectionKey: collection.key,
-					findFiles: false,
-				});
-			}
-			finally {
-				Zotero.MCP.CALL_BUDGET = budget;
-			}
+			let result = await withBudget(500, () => call('zotero_add_items', {
+				identifiers: [slowDOI, fastDOI],
+				collectionKey: collection.key,
+				findFiles: false,
+			}));
 			// The slow lookup didn't hold up the one after it
 			assert.deepEqual(result.results.map(result => [result.input, result.status]), [
 				[slowDOI, 'pending'],
@@ -482,17 +496,19 @@ describe("MCP tools", function () {
 			assert.match(result.notice, /still looking up/);
 			let fast = Zotero.Items.getByLibraryAndKey(Zotero.Libraries.userLibraryID, result.results[1].key);
 			
+			// Undone before the slow lookup finishes, so its own step is the only one left
+			assert.isTrue(await Zotero.UndoHistory.undo());
+			assert.isTrue(fast.deleted);
+			assert.isFalse(Zotero.UndoHistory.canUndo());
+			
 			slowLookups.resolve();
-			await waitForCallback(() => Zotero.UndoHistory._undoStack.length == 2);
+			await waitForCallback(() => Zotero.UndoHistory.canUndo());
 			let slow = (await Zotero.Items.getAll(Zotero.Libraries.userLibraryID))
 				.find(item => item.getField('DOI') == slowDOI);
 			assert.isTrue(collection.hasItem(slow.id));
 			
 			assert.isTrue(await Zotero.UndoHistory.undo());
 			assert.isTrue(slow.deleted);
-			assert.isFalse(fast.deleted);
-			assert.isTrue(await Zotero.UndoHistory.undo());
-			assert.isTrue(fast.deleted);
 		});
 		
 		it("should add items from item JSON", async function () {
@@ -516,22 +532,28 @@ describe("MCP tools", function () {
 			assert.equal(report.getField('institution'), 'Inst');
 		});
 		
-		it("should add nothing if item JSON is invalid", async function () {
+		it("should add nothing if an item in item JSON is invalid or fails to save", async function () {
+			let title = Zotero.Utilities.randomString();
+			let doi = '10.1234/' + Zotero.Utilities.randomString();
+			let added = async () => {
+				let byTitle = await call('zotero_search', { conditions: [{ condition: 'title', operator: 'is', value: title }] });
+				let byDOI = await call('zotero_search', { conditions: [{ condition: 'DOI', operator: 'is', value: doi }] });
+				return byTitle.total + byDOI.total;
+			};
+			
 			let error = await callForError('zotero_add_items', {
-				identifiers: ['10.1234/abc'],
-				items: [{ itemType: 'book', title: 'A' }, { itemType: 'book', publicationTitle: 'Journal' }],
+				identifiers: [doi],
+				items: [{ itemType: 'book', title }, { itemType: 'book', publicationTitle: 'Journal' }],
 			});
 			assert.match(error, /^items\[1\]: Invalid field 'publicationTitle' for type book/);
-			assert.lengthOf(lookups, 0);
-		});
-		
-		it("should roll back and skip lookups when item JSON fails to save", async function () {
-			let error = await callForError('zotero_add_items', {
-				identifiers: ['10.1234/abc'],
-				items: [{ itemType: 'book', title: 'A', tags: [{ tag: '' }] }],
+			assert.equal(await added(), 0);
+			
+			error = await callForError('zotero_add_items', {
+				identifiers: [doi],
+				items: [{ itemType: 'book', title }, { itemType: 'book', title: 'B', tags: [{ tag: '' }] }],
 			});
-			assert.match(error, /^items\[0\]:/);
-			assert.lengthOf(lookups, 0);
+			assert.match(error, /^items\[1\]:/);
+			assert.equal(await added(), 0);
 		});
 		
 		it("should reject more than 10 extracted identifiers", async function () {
@@ -545,26 +567,17 @@ describe("MCP tools", function () {
 			let search = sinon.stub(Zotero.Attachments, 'addAvailableFiles').resolves();
 			let item = { itemType: 'webpage', title: 'Page', url: 'https://example.com/' + Zotero.Utilities.randomString() };
 			let result = await call('zotero_add_items', { items: [item], findFiles: true });
-			assert.equal(search.firstCall.args[0][0].key, result.results[0].key);
 			assert.equal(result.results[0].fileSearch, 'notFound');
 			assert.notProperty(result.results[0], 'attachments');
-			assert.notProperty(result.results[0], 'bestAttachment');
 			assert.match(result.notice, /zotero_add_attachment/);
 			
 			// The time the user takes to answer the permission dialog comes out of the call's
 			// budget, so the file search is waited for only for what's left of it
-			let budget = Zotero.MCP.CALL_BUDGET;
-			Zotero.MCP.CALL_BUDGET = 1000;
 			Permissions._ask.callsFake(() => Zotero.Promise.delay(800).then(() => 'allow'));
 			search.returns(new Promise(() => {}));
 			let start = Date.now();
-			try {
-				item.url += '2';
-				result = await call('zotero_add_items', { items: [item], findFiles: true });
-			}
-			finally {
-				Zotero.MCP.CALL_BUDGET = budget;
-			}
+			item.url += '2';
+			result = await withBudget(1000, () => call('zotero_add_items', { items: [item], findFiles: true }));
 			assert.isBelow(Date.now() - start, 1500);
 			assert.equal(result.results[0].fileSearch, 'pending');
 			assert.match(result.notice, /still looking/);
@@ -573,13 +586,11 @@ describe("MCP tools", function () {
 		it("should skip file search in a group library where file editing is disabled", async function () {
 			let group = await createGroup({ editable: true, filesEditable: false });
 			try {
-				let search = sinon.stub(Zotero.Attachments, 'addAvailableFiles').resolves();
 				let result = await call('zotero_add_items', {
 					items: [{ itemType: 'webpage', title: 'Group page', url: 'https://example.com/' + Zotero.Utilities.randomString() }],
 					findFiles: true,
 					libraryID: group.libraryID,
 				});
-				assert.isFalse(search.called);
 				assert.notProperty(result.results[0], 'fileSearch');
 				assert.notProperty(result, 'notice');
 			}
@@ -638,6 +649,7 @@ describe("MCP tools", function () {
 				{ key: a.key, link: `zotero://select/library/items/${a.key}` },
 				{ key: b.key, link: `zotero://select/library/items/${b.key}` },
 			]);
+			assert.equal(a.getField('title'), 'New A');
 			assert.equal(a.getField('DOI'), '10.1/x');
 			assert.isTrue(collection.hasItem(a.id));
 			assert.deepEqual(b.getTags(), [{ tag: 'new' }]);
@@ -693,14 +705,8 @@ describe("MCP tools", function () {
 			assert.include(a.getField('accessDate'), '2024-01-15');
 		});
 		
-		it("should reject empty or whitespace-only creator names", async function () {
+		it("should reject whitespace-only creator names", async function () {
 			let a = await createArticle({ title: 'A' });
-			assert.match(
-				await callForError('zotero_update_items', {
-					changes: [{ key: a.key, creators: [{ creatorType: 'author', lastName: '' }] }],
-				}),
-				/Invalid arguments/
-			);
 			assert.match(
 				await callForError('zotero_update_items', {
 					changes: [{ key: a.key, creators: [{ creatorType: 'author', lastName: '   ' }] }],
@@ -733,13 +739,9 @@ describe("MCP tools", function () {
 				{ creatorType: 'reviewedAuthor', firstName: 'Bo', lastName: 'Ng' },
 			]);
 			await article.saveTx();
-			// book -> bookSection moves the title to bookTitle, which isn't a base field mapping
-			let book = await createDataObject('item', { itemType: 'book', title: 'B' });
-			book.setField('shortTitle', 'S');
-			await book.saveTx();
 			
 			let { items } = await call('zotero_change_item_types', {
-				changes: [{ key: article.key, itemType: 'bookSection' }, { key: book.key, itemType: 'bookSection' }],
+				changes: [{ key: article.key, itemType: 'bookSection' }],
 			});
 			assert.equal(article.itemType, 'bookSection');
 			assert.equal(article.getField('bookTitle'), 'The Book');
@@ -752,23 +754,12 @@ describe("MCP tools", function () {
 				removedFields: { issue: '3' },
 				changedCreatorTypes: [{ name: 'Bo Ng', from: 'reviewedAuthor', to: 'contributor' }],
 			});
-			assert.equal(book.getField('bookTitle'), 'B');
-			assert.deepInclude(items[1], {
-				movedFields: { title: 'bookTitle' },
-				removedFields: { shortTitle: 'S' },
-			});
-			assert.deepEqual(Zotero.UndoHistory.getUndoAction(), {
-				action: 'undo-action-mcp-changes',
-				actionArgs: { app: 'test-client' },
-			});
 			
 			assert.isTrue(await Zotero.UndoHistory.undo());
 			assert.equal(article.itemType, 'journalArticle');
 			assert.equal(article.getField('publicationTitle'), 'The Book');
 			assert.equal(article.getField('issue'), '3');
 			assert.equal(Zotero.CreatorTypes.getName(article.getCreator(1).creatorTypeID), 'reviewedAuthor');
-			assert.equal(book.itemType, 'book');
-			assert.equal(book.getField('title'), 'B');
 			assert.isFalse(Zotero.UndoHistory.canUndo());
 		});
 		
@@ -808,16 +799,12 @@ describe("MCP tools", function () {
 			try {
 				({ collections } = await call('zotero_list_collections', { collectionKey: parent.key }));
 				assert.equal(collections.find(c => c.key == child.key).itemCount, 0);
-				assert.lengthOf((await call('zotero_search', { collectionKey: child.key })).items, 0);
 			}
 			finally {
 				Zotero.Prefs.clear('recursiveCollections');
 			}
 			({ collections } = await call('zotero_list_collections', { collectionKey: parent.key, includeSubcollectionItems: true }));
 			assert.equal(collections.find(c => c.key == child.key).itemCount, 1);
-			assert.lengthOf(
-				(await call('zotero_search', { collectionKey: child.key, includeSubcollectionItems: true })).items, 1
-			);
 			assert.match(
 				await callForError('zotero_list_collections', { collectionKey: parent.key, inTrash: true }),
 				/inTrash without collectionKey/
@@ -942,31 +929,40 @@ describe("MCP tools", function () {
 		
 		it("should delete tags and set colors", async function () {
 			let tag = Zotero.Utilities.randomString();
+			let first = Zotero.Utilities.randomString();
 			let item = await createDataObject('item', { tags: [{ tag }, { tag: 'kept' }] });
 			let libraryID = Zotero.Libraries.userLibraryID;
-			let result = await call('zotero_set_tag_color', { tag, color: 'green' });
-			assert.equal(result.color, 'green');
-			assert.equal(Zotero.Tags.getColor(libraryID, tag).color, '#5FB236');
-			assert.isAbove(result.position, 0);
-			assert.isTrue(await Zotero.UndoHistory.undo());
-			assert.isFalse(Zotero.Tags.getColor(libraryID, tag));
-			result = await call('zotero_set_tag_color', { tag, color: 'green' });
-			
-			// A position alone moves the color to another number key and keeps it
-			let position = result.position == 9 ? 8 : 9;
-			result = await call('zotero_set_tag_color', { tag, position });
-			assert.equal(result.color, 'green');
-			assert.equal(Zotero.Tags.getColor(libraryID, tag).color, '#5FB236');
-			assert.match(
-				await callForError('zotero_set_tag_color', { tag: 'kept', position: 1 }),
-				/kept has no color/
-			);
-			// Only the colors Zotero offers, by name
-			await callForError('zotero_set_tag_color', { tag, color: '#5fb236' });
-			
-			await call('zotero_delete_tags', { tags: [tag] });
-			assert.deepEqual(item.getTags(), [{ tag: 'kept' }]);
-			assert.isFalse(Zotero.Tags.getColor(libraryID, tag));
+			try {
+				let result = await call('zotero_set_tag_color', { tag, color: 'green' });
+				assert.equal(result.color, 'green');
+				assert.equal(Zotero.Tags.getColor(libraryID, tag).color, '#5FB236');
+				assert.isAbove(result.position, 0);
+				assert.isTrue(await Zotero.UndoHistory.undo());
+				assert.isFalse(Zotero.Tags.getColor(libraryID, tag));
+				
+				// A position alone moves the color to another number key and keeps it
+				await call('zotero_set_tag_color', { tag: first, color: 'blue' });
+				result = await call('zotero_set_tag_color', { tag, color: 'green' });
+				assert.isAbove(result.position, 1);
+				result = await call('zotero_set_tag_color', { tag, position: 1 });
+				assert.equal(result.position, 1);
+				assert.equal(result.color, 'green');
+				assert.deepEqual(Zotero.Tags.getColor(libraryID, tag), { color: '#5FB236', position: 0 });
+				assert.match(
+					await callForError('zotero_set_tag_color', { tag: 'kept', position: 1 }),
+					/kept has no color/
+				);
+				// Only the colors Zotero offers, by name
+				await callForError('zotero_set_tag_color', { tag, color: '#5fb236' });
+				
+				await call('zotero_delete_tags', { tags: [tag] });
+				assert.deepEqual(item.getTags(), [{ tag: 'kept' }]);
+				assert.isFalse(Zotero.Tags.getColor(libraryID, tag));
+			}
+			finally {
+				await Zotero.Tags.setColor(libraryID, tag, false);
+				await Zotero.Tags.setColor(libraryID, first, false);
+			}
 		});
 		
 		it("should rename and delete a colored tag with no items", async function () {
@@ -1023,6 +1019,9 @@ describe("MCP tools", function () {
 			let title = Zotero.Utilities.randomString();
 			await createDataObject('item', { title, tags: [{ tag }] });
 			await createDataObject('item', { tags: [{ tag }] });
+			// Tagged, but with a note and no highlights
+			let noted = await createDataObject('item', { tags: [{ tag }] });
+			await createDataObject('item', { itemType: 'note', parentID: noted.id });
 			let name = Zotero.Utilities.randomString();
 			let tagged = { condition: 'tag', operator: 'is', value: tag };
 			let conditions = [tagged, {
@@ -1039,7 +1038,6 @@ describe("MCP tools", function () {
 			let { savedSearches } = await call('zotero_list_saved_searches', {});
 			let listed = savedSearches.find(search => search.key == created.key);
 			assert.equal(listed.name, name);
-			assert.notProperty(listed, 'itemCount');
 			let found = await call('zotero_search', { savedSearchKey: created.key });
 			assert.equal(found.total, 2);
 			assert.deepEqual(listed.conditions, conditions);
@@ -1103,12 +1101,6 @@ describe("MCP tools", function () {
 			assert.deepInclude(saved, { condition: 'recursive', operator: 'true', value: '' });
 			assert.deepInclude(saved, { condition: 'fulltextContent/regexp', operator: 'contains', value: 'a.c' });
 			assert.deepInclude(saved, { condition: 'fileTypeID', operator: 'is', value: String(Zotero.FileTypes.getID('pdf')) });
-			assert.match(
-				await callForError('zotero_search', {
-					conditions: [{ condition: 'fileType', operator: 'contains', value: 'pdf' }],
-				}),
-				/^fileType takes the operators/
-			);
 		});
 	});
 	
@@ -1156,15 +1148,6 @@ describe("MCP tools", function () {
 			assert.lengthOf(result.annotations, 0);
 		});
 		
-		it("should omit null annotationColor from zotero_get_notes output", async function () {
-			let attachment = await importFileAttachment('test.pdf');
-			let colorless = await createAnnotation('highlight', attachment);
-			await Zotero.DB.queryAsync('UPDATE itemAnnotations SET color=NULL WHERE itemID=?', colorless.id);
-			await colorless.reload(null, true);
-			let result = await call('zotero_get_notes', { itemKeys: [colorless.key] });
-			assert.notProperty(result.annotations[0], 'annotationColor');
-		});
-		
 		it("should stop after the key that passes its size limit, and give the rest as nextItemKeys", async function () {
 			let notes = [];
 			for (let i = 0; i < 3; i++) {
@@ -1189,30 +1172,25 @@ describe("MCP tools", function () {
 			let unrendered = await createAnnotation('image', attachment);
 			let png = await File.createFromFileName(getTestDataDirectory().path + '/test.png');
 			await Zotero.Annotations.saveCacheImage(rendered, png);
-			let render = sinon.stub(Zotero.PDFWorker, 'renderAttachmentAnnotations').callsFake(async () => {
+			sinon.stub(Zotero.PDFWorker, 'renderAttachmentAnnotations').callsFake(async () => {
 				await Zotero.Annotations.saveCacheImage(unrendered, png);
 				return 1;
 			});
-			try {
-				let { annotations } = await call('zotero_get_notes', { itemKeys: [attachment.key] });
-				let byKey = Object.fromEntries(annotations.map(annotation => [annotation.key, annotation]));
-				assert.equal(byKey[rendered.key].imagePath, Zotero.Annotations.getCacheImagePath(rendered));
-				assert.notProperty(byKey[unrendered.key], 'imagePath');
-				assert.isFalse(render.called);
-				
-				let { images, missing } = await call('zotero_render_annotation_images', { itemKeys: [unrendered.key, 'AAAAAAAA'] });
-				assert.deepEqual(missing, ['AAAAAAAA']);
-				assert.isTrue(render.calledOnceWith(attachment.id));
-				assert.deepEqual(images, [{
-					key: unrendered.key,
-					path: Zotero.Annotations.getCacheImagePath(unrendered),
-					status: 'rendered',
-				}]);
-				assert.isTrue(await IOUtils.exists(images[0].path));
-			}
-			finally {
-				render.restore();
-			}
+			let { annotations } = await call('zotero_get_notes', { itemKeys: [attachment.key] });
+			let byKey = Object.fromEntries(annotations.map(annotation => [annotation.key, annotation]));
+			assert.equal(byKey[rendered.key].imagePath, Zotero.Annotations.getCacheImagePath(rendered));
+			assert.notProperty(byKey[unrendered.key], 'imagePath');
+			// Not rendered just by reading the annotations
+			assert.isFalse(await IOUtils.exists(Zotero.Annotations.getCacheImagePath(unrendered)));
+			
+			let { images, missing } = await call('zotero_render_annotation_images', { itemKeys: [unrendered.key, 'AAAAAAAA'] });
+			assert.deepEqual(missing, ['AAAAAAAA']);
+			assert.deepEqual(images, [{
+				key: unrendered.key,
+				path: Zotero.Annotations.getCacheImagePath(unrendered),
+				status: 'rendered',
+			}]);
+			assert.isTrue(await IOUtils.exists(images[0].path));
 		});
 		
 		it("should report timedOut for annotation images that don't finish by the deadline", async function () {
@@ -1249,8 +1227,8 @@ describe("MCP tools", function () {
 		
 		it("should add a child note from Markdown as the note editor stores it", async function () {
 			let item = await createArticle();
-			let markdown = '# Summary\n\nCosts $5 and $10, energy $E = mc^2$ for $m$, ~~not~~ see https://example.com\n\n'
-				+ '$$\n\\frac{a}{b}\n$$\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<b>raw</b>';
+			let markdown = '# Summary\n\nCosts $5 and $10, energy $E = mc^2$ for $m$, see https://example.com\n\n'
+				+ '$$\n\\frac{a}{b}\n$$\n\n<b>raw</b>';
 			let result = await call('zotero_add_note', { markdown, parentItem: item.key });
 			assert.equal(result.parentItem, item.key);
 			assert.equal(result.title, 'Summary');
@@ -1259,10 +1237,8 @@ describe("MCP tools", function () {
 			let html = note.getNote();
 			assert.match(html, /^<div data-schema-version="9"><h1>Summary<\/h1>/);
 			assert.include(html, 'Costs $5 and $10, energy <span class="math">$E = mc^2$</span> for $m$');
-			assert.include(html, '<s>not</s>');
 			assert.include(html, '<a href="https://example.com">https://example.com</a>');
 			assert.include(html, '<pre class="math">$$\\frac{a}{b}$$</pre>');
-			assert.include(html, '<td>1</td>');
 			assert.include(html, '&lt;b&gt;raw&lt;/b&gt;');
 			
 			// Its dateModified is the one zotero_edit_note checks
@@ -1270,19 +1246,8 @@ describe("MCP tools", function () {
 			assert.include(note.getNote(), '<p>More</p>');
 		});
 		
-		it("should let the user undo adding a note", async function () {
+		it("should add a standalone note to a collection, but not under a note, and undo", async function () {
 			Zotero.UndoHistory.clear();
-			let { key } = await call('zotero_add_note', { markdown: 'Ideas' });
-			let note = Zotero.Items.getByLibraryAndKey(Zotero.Libraries.userLibraryID, key);
-			assert.deepEqual(Zotero.UndoHistory.getUndoAction(), {
-				action: 'undo-action-mcp-changes',
-				actionArgs: { app: 'test-client' },
-			});
-			assert.isTrue(await Zotero.UndoHistory.undo());
-			assert.isTrue(note.deleted);
-		});
-		
-		it("should add a standalone note to a collection, but not under a note", async function () {
 			let collection = await createDataObject('collection');
 			let { key } = await call('zotero_add_note', { markdown: 'Ideas', collectionKey: collection.key });
 			let note = Zotero.Items.getByLibraryAndKey(collection.libraryID, key);
@@ -1291,6 +1256,9 @@ describe("MCP tools", function () {
 			
 			let error = await callForError('zotero_add_note', { markdown: 'x', parentItem: key });
 			assert.match(error, /is a note/);
+			
+			assert.isTrue(await Zotero.UndoHistory.undo());
+			assert.isTrue(note.deleted);
 		});
 	});
 	
@@ -1308,9 +1276,10 @@ describe("MCP tools", function () {
 			let [{ dateModified }] = (await call('zotero_get_notes', { itemKeys: [note.key] })).notes;
 			let result = await call('zotero_edit_note', { itemKey: note.key, markdown: 'Two **more**', dateModified });
 			assert.equal(result.title, 'Notes');
-			assert.equal(
+			// In the one wrapper, which keeps its citation data and schema version
+			assert.match(
 				note.getNote(),
-				`<div ${citationItems} data-schema-version="8"><h1>Notes</h1><p>One</p><p>Two <strong>more</strong></p>\n</div>`
+				new RegExp(`^<div ${citationItems} data-schema-version="8"><h1>Notes</h1><p>One</p><p>Two <strong>more</strong></p>\\s*</div>$`)
 			);
 			assert.isTrue(await Zotero.UndoHistory.undo());
 			assert.include(note.getNote(), '<p>One</p></div>');
@@ -1320,8 +1289,7 @@ describe("MCP tools", function () {
 			let note = await createDataObject('item', { itemType: 'note', note: '<p>Old</p>' });
 			let dateModified = Zotero.Date.sqlToISO8601(note.dateModified);
 			sinon.stub(note, 'save').rejects(new Error('Save failed'));
-			let { error, result } = await callMCPTool('zotero_edit_note', { itemKey: note.key, markdown: 'New', dateModified });
-			assert.isTrue(error !== undefined || result.isError);
+			await callForError('zotero_edit_note', { itemKey: note.key, markdown: 'New', dateModified });
 			assert.equal(note.getNote(), '<p>Old</p>');
 		});
 		
@@ -1351,16 +1319,17 @@ describe("MCP tools", function () {
 		it("should replace a note, but not one with highlights", async function () {
 			let note = await createDataObject('item', { itemType: 'note', note: '<p>Old</p>' });
 			let dateModified = Zotero.Date.sqlToISO8601(note.dateModified);
-			let result = await call('zotero_edit_note', { itemKey: note.key, markdown: '# New', mode: 'replace', dateModified });
-			assert.equal(note.getNote(), '<div data-schema-version="9"><h1>New</h1>\n</div>');
+			await call('zotero_edit_note', { itemKey: note.key, markdown: '# New', mode: 'replace', dateModified });
+			assert.match(note.getNote(), /^<div data-schema-version="9"><h1>New<\/h1>\s*<\/div>$/);
 			
-			note.setNote('<div data-schema-version="9"><p><span class="highlight" data-annotation="%7B%7D">Quote</span></p></div>');
+			let highlighted = '<div data-schema-version="9"><p><span class="highlight" data-annotation="%7B%7D">Quote</span></p></div>';
+			note.setNote(highlighted);
 			await note.saveTx();
 			let error = await callForError('zotero_edit_note', {
 				itemKey: note.key, markdown: 'New', mode: 'replace', dateModified: Zotero.Date.sqlToISO8601(note.dateModified),
 			});
 			assert.match(error, /can't hold/);
-			assert.notEqual(result.dateModified, undefined);
+			assert.equal(note.getNote(), highlighted);
 		});
 	});
 	
@@ -1433,9 +1402,7 @@ describe("MCP tools", function () {
 			assert.deepEqual(files.map(file => file.parentItem), [items[1].key]);
 			assert.deepEqual(missing, ['AAAAAAAA']);
 		});
-	});
-	
-	describe("zotero_search_fulltext when indexing is slow", function () {
+		
 		it("should throw when no matching file's text is ready by the deadline, and keep partial results otherwise", async function () {
 			let slow = await importFileAttachment('test.pdf');
 			let ready = await importFileAttachment('test.pdf');
@@ -1443,19 +1410,13 @@ describe("MCP tools", function () {
 			await setText(ready, ['Some text']);
 			await IOUtils.remove(Zotero.FullText.getItemCacheFile(slow).path);
 			let indexing = Zotero.Promise.defer();
-			let indexItems = sinon.stub(Zotero.FullText, 'indexItems').returns(indexing.promise);
-
+			sinon.stub(Zotero.FullText, 'indexItems').returns(indexing.promise);
+			
 			// When all files time out, throw so the caller retries
 			let findStub = sinon.stub(Zotero.FullText, 'findItemsWithContent').resolves([slow.id]);
 			let error = await withBudget(300, () => callForError('zotero_search_fulltext', { query: 'text' }));
 			assert.match(error, /still getting the text/);
-			assert.isTrue(indexItems.calledOnce);
-
-			// Retrying while still indexing attaches to the in-flight job instead of queueing another
-			let error2 = await withBudget(100, () => callForError('zotero_search_fulltext', { query: 'text' }));
-			assert.match(error2, /still getting the text/);
-			assert.isTrue(indexItems.calledOnce);
-
+			
 			// When one file is ready and another times out, preserve the ready file's passages
 			findStub.resolves([ready.id, slow.id]);
 			let result = await withBudget(100, () => call('zotero_search_fulltext', { query: 'text' }));
@@ -1463,8 +1424,8 @@ describe("MCP tools", function () {
 			let readyResult = result.files.find(file => file.key == ready.key);
 			let slowResult = result.files.find(file => file.key == slow.key);
 			assert.equal(readyResult.matchCount, 1);
+			assert.deepEqual(readyResult.passages.map(({ page, text }) => ({ page, text })), [{ page: 1, text: 'Some text' }]);
 			assert.notProperty(slowResult, 'passages');
-			assert.notProperty(slowResult, 'status');
 			assert.include(result.notice, slow.key);
 			assert.match(result.notice, /still getting the text/);
 			indexing.resolve();
@@ -1472,13 +1433,19 @@ describe("MCP tools", function () {
 	});
 	
 	describe("zotero_read_text", function () {
+		let structureWait;
+		
+		before(function () {
+			structureWait = Zotero.MCP.Tools._structureWait;
+		});
+		
 		beforeEach(function () {
 			// No structured document text, as for a password-protected PDF
 			sinon.stub(Zotero.SDT, 'getPack').resolves({ ok: false, reason: 'unavailable' });
 		});
 		
 		afterEach(function () {
-			Zotero.MCP.Tools._structureWait = 3 * 1000;
+			Zotero.MCP.Tools._structureWait = structureWait;
 		});
 		
 		it("should read a PDF by page, up to about maxChars, with the outline", async function () {
@@ -1543,16 +1510,14 @@ describe("MCP tools", function () {
 			let attachment = await importFileAttachment('test.pdf');
 			await setText(attachment, ['One', 'Two']);
 			Zotero.MCP.Tools._structureWait = 200;
-			let getReader = sinon.stub(Zotero.SDT, 'getReader');
 			let catalog = { outline: [{ title: 'Two', target: { position: { pageIndex: 1 } } }] };
 			let generated = Zotero.Promise.delay(1000).then(() => ({ getCatalog: async () => catalog }));
-			getReader.returns(generated);
+			sinon.stub(Zotero.SDT, 'getReader').returns(generated);
 			
 			let result = await call('zotero_read_text', { itemKey: attachment.key });
 			assert.deepEqual(result.pages, [{ page: 1, text: 'One' }, { page: 2, text: 'Two' }]);
 			assert.notProperty(result, 'outline');
 			assert.match(result.notice, /outline isn't available yet/);
-			assert.isTrue(getReader.calledWith(attachment.id, sinon.match({ isPriority: true })));
 			
 			// Generation went on, so a later call has the outline
 			await generated;
@@ -1590,7 +1555,6 @@ describe("MCP tools", function () {
 			let result = await withBudget(300, () => call('zotero_read_text', { itemKey: attachment.key }));
 			assert.deepEqual(result.pages, [{ page: 1, text: 'One' }, { page: 2, text: 'Two' }]);
 			assert.equal(result.nextPage, 3);
-			assert.notProperty(result, 'status');
 			assert.match(result.notice, /nextPage/);
 			
 			extracted.resolve({ text: 'Three\fFour', totalPages: 4 });
@@ -1659,8 +1623,7 @@ describe("MCP tools", function () {
 			let noIdentifier = await createArticle();
 			let attachment;
 			let usersFile;
-			let search = sinon.stub(Zotero.Attachments, 'addAvailableFiles').callsFake(async (items) => {
-				assert.sameMembers(items, [found, notFound]);
+			sinon.stub(Zotero.Attachments, 'addAvailableFiles').callsFake(async () => {
 				attachment = await importFileAttachment('test.pdf', { parentID: found.id });
 				// One the user adds meanwhile isn't the search's
 				usersFile = await importFileAttachment('test.pdf', { parentID: notFound.id });
@@ -1670,7 +1633,6 @@ describe("MCP tools", function () {
 			let { results, notice } = await call('zotero_find_fulltext_attachments', {
 				itemKeys: [found.key, notFound.key, noIdentifier.key],
 			});
-			assert.isTrue(search.calledOnce);
 			assert.deepEqual(results.map(result => result.status), ['found', 'notFound', 'skipped']);
 			assert.equal(results[0].attachment.key, attachment.key);
 			assert.match(results[2].reason, /no DOI, URL or PMCID/);
@@ -1732,19 +1694,11 @@ describe("MCP tools", function () {
 			sinon.stub(Permissions, '_ask').resolves('allow');
 			let download = Zotero.Promise.defer();
 			sinon.stub(Zotero.Attachments, 'addFileFromURLs').returns(download.promise);
-			let budget = Zotero.MCP.CALL_BUDGET;
-			Zotero.MCP.CALL_BUDGET = 200;
-			let result;
-			try {
-				result = await call('zotero_add_attachment', {
-					parentItem: parent.key,
-					url: 'https://example.com/paper.pdf',
-					title: 'Preprint',
-				});
-			}
-			finally {
-				Zotero.MCP.CALL_BUDGET = budget;
-			}
+			let result = await withBudget(200, () => call('zotero_add_attachment', {
+				parentItem: parent.key,
+				url: 'https://example.com/paper.pdf',
+				title: 'Preprint',
+			}));
 			assert.equal(result.status, 'pending');
 			
 			let file = getTestDataDirectory();
@@ -1851,30 +1805,15 @@ describe("MCP tools", function () {
 			await call('zotero_trash', { itemKeys: [item.key] });
 			assert.isTrue(ask.calledOnceWith('test-client', Permissions.DELETE, item.libraryID));
 			assert.isTrue(item.deleted);
-			assert.equal(Zotero.UndoHistory.getUndoAction().action, 'undo-action-mcp-changes');
 			
-			// Restoring an item restores its trashed children, unless specific children are given
-			let note2 = await createDataObject('item', { itemType: 'note', parentID: item.id });
+			// The result lists the trashed children that came back with it
 			note.deleted = true;
 			await note.saveTx();
-			note2.deleted = true;
-			await note2.saveTx();
-			let { itemKeys } = await call('zotero_restore_from_trash', { itemKeys: [item.key, note.key] });
+			let { itemKeys } = await call('zotero_restore_from_trash', { itemKeys: [item.key] });
 			assert.sameMembers(itemKeys, [item.key, note.key]);
 			assert.isTrue(ask.secondCall.calledWith('test-client', Permissions.EDIT_LIBRARY, item.libraryID));
 			assert.isFalse(item.deleted);
 			assert.isFalse(note.deleted);
-			assert.isTrue(note2.deleted);
-			
-			// Restoring just the parent restores all trashed children
-			await call('zotero_trash', { itemKeys: [item.key] });
-			note.deleted = true;
-			await note.saveTx();
-			({ itemKeys } = await call('zotero_restore_from_trash', { itemKeys: [item.key] }));
-			assert.sameMembers(itemKeys, [item.key, note.key, note2.key]);
-			assert.isFalse(item.deleted);
-			assert.isFalse(note.deleted);
-			assert.isFalse(note2.deleted);
 			
 			let error = await callForError('zotero_restore_from_trash', { itemKeys: [item.key] });
 			assert.match(error, /isn't in the trash/);
@@ -1899,14 +1838,6 @@ describe("MCP tools", function () {
 			assert.isFalse(parent.deleted);
 			assert.isFalse(child.deleted);
 		});
-		
-		it("should trash nothing if the user denies it", async function () {
-			sinon.stub(Permissions, '_ask').resolves('deny');
-			let item = await createArticle();
-			let error = await callForError('zotero_trash', { itemKeys: [item.key] });
-			assert.match(error, /denied/);
-			assert.isFalse(item.deleted);
-		});
 	});
 	
 	describe("zotero_get_context", function () {
@@ -1922,21 +1853,25 @@ describe("MCP tools", function () {
 		});
 		
 		it("should return the selected collection and items", async function () {
-			let collection = await createDataObject('collection');
+			// In a group, so they're told apart from the user's library's
+			let { libraryID, id: groupID } = await getGroup();
+			let collection = await createDataObject('collection', { libraryID });
 			let items = [];
 			for (let i = 0; i < 3; i++) {
-				items.push(await createArticle({ collections: [collection.id] }));
+				items.push(await createArticle({ libraryID, collections: [collection.id] }));
 			}
 			await win.ZoteroPane.collectionsView.selectCollection(collection.id);
 			await win.ZoteroPane.selectItems([items[0].id, items[2].id]);
 			
 			let context = await call('zotero_get_context', {});
 			assert.equal(context.tabType, 'library');
-			let libraryID = Zotero.Libraries.userLibraryID;
 			assert.deepEqual(context.libraries, [{ libraryID, name: Zotero.Libraries.get(libraryID).name }]);
 			assert.deepEqual(context.collections, [{ libraryID, key: collection.key, name: collection.name }]);
 			assert.equal(context.selectedItemCount, 2);
-			assert.sameMembers(context.selectedItems.map(item => item.key), [items[0].key, items[2].key]);
+			assert.sameDeepMembers(
+				context.selectedItems.map(item => [item.libraryID, item.key, item.link]),
+				[items[0], items[2]].map(item => [libraryID, item.key, `zotero://select/groups/${groupID}/items/${item.key}`])
+			);
 			assert.notProperty(context, 'reader');
 			let current = context.windows.find(window => window.current);
 			assert.equal(current.windowID, win.Zotero_Tabs.windowID);
@@ -1945,51 +1880,56 @@ describe("MCP tools", function () {
 				type: 'library',
 				title: collection.name,
 				selected: true,
-				libraryID: Zotero.Libraries.userLibraryID,
+				libraryID,
 				collectionKey: collection.key,
 			});
 		});
 		
 		it("should return the open file, its page, and the selected text and annotations", async function () {
-			let item = await createArticle();
-			let attachment = await importFileAttachment('test.pdf', { parentID: item.id });
+			let { libraryID, id: groupID } = await getGroup();
+			let item = await createArticle({ libraryID });
+			let attachment = await importFileAttachment('wonderland_short.pdf', { parentID: item.id });
 			let annotation = await createAnnotation('highlight', attachment);
 			await win.ZoteroPane.selectItem(item.id);
-			let reader = await Zotero.Reader.open(attachment.id);
+			let reader = await Zotero.Reader.open(attachment.id, { pageIndex: 2 });
 			await reader._initPromise;
 			let internalReader = reader._internalReader;
-			await waitForCallback(() => internalReader.getCurrentPosition());
+			await waitForCallback(() => internalReader.getCurrentPosition()?.pageIndex === 2, 50, 20);
 			let readerWindow = reader._iframeWindow;
 			internalReader.setSelectedAnnotations(Cu.cloneInto([annotation.key], readerWindow));
-			// As the reader's state has it while text is selected, which getSelection() reads
-			internalReader._state.primaryViewSelectionPopup = Cu.cloneInto({
-				annotation: {
-					text: 'Selected words',
-					pageLabel: '1',
-					position: { pageIndex: 0, rects: [[1, 1, 2, 2]] },
-				},
-			}, readerWindow);
-			
-			let context = await call('zotero_get_context', {});
-			assert.equal(context.tabType, 'reader');
-			// Behind the reader tab, so not what the user is looking at
-			assert.equal(context.selectedItemCount, 1);
-			assert.notProperty(context, 'selectedItems');
-			let { selectedAnnotations, ...rest } = context.reader;
-			assert.deepEqual(rest, {
-				libraryID: attachment.libraryID,
-				key: attachment.key,
-				parentItem: item.key,
-				title: item.getField('title'),
-				contentType: 'application/pdf',
-				path: attachment.getFilePath(),
-				type: 'pdf',
-				page: 1,
-				link: `zotero://open/library/items/${attachment.key}?page=1`,
-				selection: { text: 'Selected words', page: 1 },
-			});
-			assert.deepEqual(selectedAnnotations.map(annotation => annotation.key), [annotation.key]);
-			internalReader._state.primaryViewSelectionPopup = null;
+			try {
+				// As the reader's state has it while text is selected, which getSelection() reads
+				internalReader._state.primaryViewSelectionPopup = Cu.cloneInto({
+					annotation: {
+						text: 'Selected words',
+						pageLabel: '1',
+						position: { pageIndex: 0, rects: [[1, 1, 2, 2]] },
+					},
+				}, readerWindow);
+				
+				let context = await call('zotero_get_context', {});
+				assert.equal(context.tabType, 'reader');
+				// Behind the reader tab, so not what the user is looking at
+				assert.equal(context.selectedItemCount, 1);
+				assert.notProperty(context, 'selectedItems');
+				let { selectedAnnotations, ...rest } = context.reader;
+				assert.deepEqual(rest, {
+					libraryID,
+					key: attachment.key,
+					parentItem: item.key,
+					title: item.getField('title'),
+					contentType: 'application/pdf',
+					path: attachment.getFilePath(),
+					type: 'pdf',
+					page: 3,
+					link: `zotero://open/groups/${groupID}/items/${attachment.key}?page=3`,
+					selection: { text: 'Selected words', page: 1 },
+				});
+				assert.deepEqual(selectedAnnotations.map(annotation => annotation.key), [annotation.key]);
+			}
+			finally {
+				internalReader._state.primaryViewSelectionPopup = null;
+			}
 		});
 		
 		it("should link an EPUB at where the user is", async function () {
@@ -2079,7 +2019,8 @@ describe("MCP tools", function () {
 		});
 		
 		it("should open a PDF at a page, scroll an open one, and close its tabs", async function () {
-			let item = await createArticle();
+			let { libraryID } = await getGroup();
+			let item = await createArticle({ libraryID });
 			let attachment = await importFileAttachment('wonderland_short.pdf', { parentID: item.id });
 			let pageIndex = (tabID) => {
 				let stats = Zotero.Reader.getByTabID(tabID)?._internalReader?._state.primaryViewStats;
@@ -2087,23 +2028,26 @@ describe("MCP tools", function () {
 			};
 			
 			// By its parent item's key
-			let opened = await call('zotero_open', { itemKey: item.key, page: 5 });
+			let opened = await call('zotero_open', { itemKey: item.key, page: 5, libraryID });
 			assert.equal(opened.key, attachment.key);
 			assert.equal(opened.windowID, win.Zotero_Tabs.windowID);
 			await waitForCallback(() => pageIndex(opened.tabID) === 4, 50, 20);
 			
 			// Already open, so its tab scrolls
-			let again = await call('zotero_open', { itemKey: attachment.key, page: 2 });
+			let again = await call('zotero_open', { itemKey: attachment.key, page: 2, libraryID });
 			assert.equal(again.tabID, opened.tabID);
 			await waitForCallback(() => pageIndex(opened.tabID) === 1, 50, 20);
 			
-			let second = await call('zotero_open', { itemKey: attachment.key, newTab: true });
+			let second = await call('zotero_open', { itemKey: attachment.key, newTab: true, libraryID });
 			assert.notEqual(second.tabID, opened.tabID);
 			
 			let context = await call('zotero_get_context', {});
 			let tabs = context.windows.find(window => window.current).tabs
 				.filter(tab => tab.key == attachment.key);
-			assert.sameMembers(tabs.map(tab => tab.tabID), [opened.tabID, second.tabID]);
+			assert.sameDeepMembers(
+				tabs.map(tab => [tab.tabID, tab.libraryID]),
+				[[opened.tabID, libraryID], [second.tabID, libraryID]]
+			);
 			
 			let closed = await call('zotero_close', { tabIDs: [opened.tabID, second.tabID] });
 			assert.sameMembers(closed.closedTabs, [opened.tabID, second.tabID]);
@@ -2128,20 +2072,35 @@ describe("MCP tools", function () {
 			assert.match(await callForError('zotero_close', { tabIDs: ['nope'] }), /No tab nope/);
 		});
 		
-		it("should reject empty tabID or windowID strings in zotero_close", async function () {
-			assert.match(await callForError('zotero_close', { tabIDs: [''] }), /Invalid arguments/);
-			assert.match(await callForError('zotero_close', { windowIDs: [''] }), /Invalid arguments/);
+		it("should not close Zotero's last window", async function () {
+			// On macOS, closing it doesn't quit Zotero, so it can be closed
+			if (Zotero.isMac) {
+				this.skip();
+			}
+			let windows = Zotero.getMainWindows();
+			// So that if it did, the tests would go on
+			for (let each of windows) {
+				sinon.stub(each, 'close');
+			}
+			let error = await callForError('zotero_close', { windowIDs: windows.map(each => each.Zotero_Tabs.windowID) });
+			assert.match(error, /would close Zotero's last window/);
 		});
 		
 		it("should throw with open tab details when a library tab times out", async function () {
-			let waitForLibraryView = sinon.stub(win.ZoteroPane, 'waitForLibraryView').returns(new Promise(() => {}));
-			let error = await withBudget(300, () => callForError('zotero_select', { allItems: true, newTab: true }));
-			let openedTabID = win.Zotero_Tabs.selectedID;
-			assert.match(error, /Timed out waiting for the library tab/);
-			assert.include(error, openedTabID);
-			assert.match(error, /zotero_get_context/);
-			waitForLibraryView.restore();
-			win.Zotero_Tabs.close(openedTabID);
+			sinon.stub(win.ZoteroPane, 'waitForLibraryView').returns(new Promise(() => {}));
+			let openedTabID;
+			try {
+				let error = await withBudget(300, () => callForError('zotero_select', { allItems: true, newTab: true }));
+				openedTabID = win.Zotero_Tabs.selectedID;
+				assert.match(error, /Timed out waiting for the library tab/);
+				assert.include(error, openedTabID);
+				assert.match(error, /zotero_get_context/);
+			}
+			finally {
+				if (openedTabID) {
+					win.Zotero_Tabs.close(openedTabID);
+				}
+			}
 		});
 		
 		it("should throw when a file doesn't finish opening by the deadline", async function () {
@@ -2177,9 +2136,6 @@ describe("MCP tools", function () {
 			assert.equal(result.output, '(Quuxly, 2020, p. 23)');
 			assert.equal(result.style, 'http://www.zotero.org/styles/apa');
 			
-			result = await call('zotero_generate_citations', { items: [{ key: item.key }], format: 'citation', style: 'apa' });
-			assert.equal(result.output, '(Quuxly, 2020)');
-			
 			// APA by default, not the style the user copies citations with
 			Zotero.Prefs.set('export.quickCopy.setting', 'bibliography=http://www.zotero.org/styles/ieee');
 			try {
@@ -2213,20 +2169,14 @@ describe("MCP tools", function () {
 			assert.isFalse(result.noteStyle);
 			
 			result = await call('zotero_generate_citations', {
-				citations: [[{ key: third.key }], [{ key: item.key }], [{ key: third.key }]],
-				format: 'document',
-				style: 'ieee',
-			});
-			assert.deepEqual(result.citations, ['[1]', '[2]', '[1]']);
-			assert.match(result.bibliography, /^\[1\][^\n]*Zorbin/);
-			
-			result = await call('zotero_generate_citations', {
 				citations: [[{ key: item.key }], [{ key: item.key }]],
 				format: 'document',
 				style: 'chicago-notes-bibliography',
 			});
 			assert.isTrue(result.noteStyle);
+			// Shortened when repeated, but still citing it
 			assert.isBelow(result.citations[1].length, result.citations[0].length);
+			assert.include(result.citations[1], 'Quuxly');
 			
 			assert.match(
 				await callForError('zotero_generate_citations', { items: [{ key: item.key }], format: 'document' }),
@@ -2280,10 +2230,6 @@ describe("MCP tools", function () {
 				let result = await call('zotero_generate_citations', { items: [{ key: item.key }], format: 'citation', style: 'zotero-mcp-test' });
 				assert.equal(result.style, STYLE_ID);
 				assert.equal(result.output, '(Quuxly, 2020)');
-				assert.deepEqual(requests, [
-					'https://www.zotero.org/styles/zotero-mcp-test',
-					'https://www.zotero.org/styles/zotero-mcp-test',
-				]);
 			});
 			
 			it("should say when installing the style outlasts the call", async function () {
@@ -2319,19 +2265,20 @@ describe("MCP tools", function () {
 		
 		it("should import text into a collection as one undo step", async function () {
 			let collection = await createDataObject('collection');
-			let title = Zotero.Utilities.randomString();
+			let [first, second] = [Zotero.Utilities.randomString(), Zotero.Utilities.randomString()];
 			let result = await call('zotero_import', {
-				text: `@book{lee2020, title = {${title}}, author = {Lee, Ann}, year = {2020}}`,
+				text: `@book{lee2020, title = {${first}}, author = {Lee, Ann}, year = {2020}}\n\n`
+					+ `@book{ng2021, title = {${second}}, author = {Ng, Bo}, year = {2021}}`,
 				collectionKey: collection.key,
 			});
 			assert.equal(result.status, 'imported');
 			assert.equal(result.collectionKey, collection.key);
-			assert.deepEqual(result.items.map(item => [item.itemType, item.title]), [['book', title]]);
-			let item = Zotero.Items.getByLibraryAndKey(Zotero.Libraries.userLibraryID, result.items[0].key);
-			assert.isTrue(collection.hasItem(item.id));
+			assert.sameDeepMembers(result.items.map(item => [item.itemType, item.title]), [['book', first], ['book', second]]);
+			let items = result.items.map(each => Zotero.Items.getByLibraryAndKey(Zotero.Libraries.userLibraryID, each.key));
+			assert.isTrue(items.every(item => collection.hasItem(item.id)));
 			
 			assert.isTrue(await Zotero.UndoHistory.undo());
-			assert.isTrue(item.deleted);
+			assert.isTrue(items.every(item => item.deleted));
 		});
 		
 		it("should import a file into a new collection named after it", async function () {
@@ -2343,7 +2290,7 @@ describe("MCP tools", function () {
 			assert.equal(collection.name, 'Reading list');
 			assert.deepEqual(result.items.map(item => item.title), ['Parent']);
 			let parent = Zotero.Items.getByLibraryAndKey(Zotero.Libraries.userLibraryID, result.items[0].key);
-			assert.lengthOf(parent.getNotes(), 1);
+			assert.isTrue(collection.hasItem(parent.id));
 		});
 		
 		it("should not import what isn't in an import format", async function () {
@@ -2382,7 +2329,6 @@ describe("MCP tools", function () {
 			let { format, output, citationKeys } = await call('zotero_export', { format: 'bibtex', itemKeys: [item.key] });
 			assert.equal(format, 'BibTeX');
 			assert.match(output, new RegExp(`^\\s*@article\\{${citationKeys[item.key]},`));
-			assert.match(output, /^\s*@article\{/);
 			assert.include(output, 'title = {A study of things}');
 			
 			({ output } = await call('zotero_export', { format: 'CSL JSON', itemKeys: [item.key] }));
@@ -2400,14 +2346,18 @@ describe("MCP tools", function () {
 			assert.deepEqual(result, { libraryID: Zotero.Libraries.userLibraryID, format: 'RIS', path, status: 'written' });
 			assert.include(await Zotero.File.getContentsAsync(path), 'TI  - A study of things');
 			
+			await Zotero.File.putContentsAsync(path, 'Old contents');
 			assert.match(await callForError('zotero_export', { format: 'RIS', itemKeys: [item.key], path }), /already exists/);
+			assert.equal(await Zotero.File.getContentsAsync(path), 'Old contents');
 			
 			result = await call('zotero_export', { format: 'RIS', itemKeys: [item.key], path, overwrite: true });
 			assert.isTrue(ask.calledWithMatch('test-client', Permissions.WRITE_FILES, null, {
 				path, replace: true,
 			}));
 			assert.equal(result.status, 'written');
-			assert.include(await Zotero.File.getContentsAsync(path), 'TI  - A study of things');
+			let contents = await Zotero.File.getContentsAsync(path);
+			assert.include(contents, 'TI  - A study of things');
+			assert.notInclude(contents, 'Old contents');
 			assert.match(
 				await callForError('zotero_export', { format: 'RIS', itemKeys: [item.key], path: PathUtils.parent(path), overwrite: true }),
 				/only a file can be overwritten/

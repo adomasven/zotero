@@ -73,6 +73,7 @@ describe("Zotero.MCP.Permissions", function () {
 		// So is another library
 		let group = await createGroup();
 		assert.isFalse(Permissions.isGranted('test-client', Permissions.EDIT_LIBRARY, group.libraryID));
+		await group.eraseTx();
 		
 		let { result } = await callMCPTool('zotero_status', {});
 		let { permissions } = result.structuredContent;
@@ -101,13 +102,29 @@ describe("Zotero.MCP.Permissions", function () {
 		}
 	});
 	
-	it("should check the library before asking", async function () {
+	it("should check the library exists and is editable before asking", async function () {
 		let ask = sinon.stub(Permissions, '_ask');
 		let { result } = await callMCPTool(
 			'zotero_update_items', { changes: [{ key: item.key, addTags: ['a'] }], libraryID: 99999 }
 		);
 		assert.isTrue(result.isError);
 		assert.match(result.content[0].text, /No library/);
+		
+		let group = await createGroup();
+		let groupItem = await createDataObject('item', { libraryID: group.libraryID });
+		group.editable = false;
+		await group.saveTx();
+		try {
+			({ result } = await callMCPTool(
+				'zotero_update_items', { changes: [{ key: groupItem.key, addTags: ['a'] }], libraryID: group.libraryID }
+			));
+			assert.isTrue(result.isError);
+			assert.match(result.content[0].text, /read-only/);
+			assert.isFalse(groupItem.hasTag('a'));
+		}
+		finally {
+			await group.eraseTx();
+		}
 		assert.isFalse(ask.called);
 	});
 	

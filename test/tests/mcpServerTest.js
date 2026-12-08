@@ -87,12 +87,13 @@ describe("Zotero.Server.MCP", function () {
 		});
 		
 		describe("tools/call", function () {
-			it("should return tool results as structured content", async function () {
-				let { result } = await callMCPTool('zotero_status', {});
+			it("should return tool results as structured content, naming the AI app from clientInfo", async function () {
+				let { result } = await callMCPTool('zotero_status', {}, { name: 'other-client', version: '2.0' });
 				assert.equal(result.resultType, 'complete');
 				assert.notOk(result.isError);
 				assert.equal(result.structuredContent.zoteroVersion, Zotero.version);
 				assert.equal(result.structuredContent.profile.path, Zotero.Profile.dir);
+				assert.equal(result.structuredContent.client, 'other-client');
 			});
 			
 			it("should report arguments that don't match the input schema as a tool error", async function () {
@@ -102,11 +103,6 @@ describe("Zotero.Server.MCP", function () {
 				assert.match(result.content[0].text, /\/limit/);
 				assert.match(result.content[0].text, /colour/);
 				assert.notProperty(result, 'structuredContent');
-			});
-			
-			it("should identify the AI app by its clientInfo name", async function () {
-				let { result } = await callMCPTool('zotero_status', {});
-				assert.equal(result.structuredContent.client, 'test-client');
 			});
 			
 			it("should refuse tool calls from an app that doesn't name itself", async function () {
@@ -143,51 +139,51 @@ describe("Zotero.Server.MCP", function () {
 			});
 		});
 	});
+});
+
+describe("Zotero.MCP#install()", function () {
+	let binDir;
 	
-	describe("Zotero.MCP#install()", function () {
-		let binDir;
-		
-		beforeEach(async function () {
-			binDir = await getTempDirectory();
-			sinon.stub(Zotero.MCP, 'getBinDir').returns(binDir);
-		});
-		
-		afterEach(async function () {
-			Zotero.MCP.getBinDir.restore();
-			await IOUtils.remove(Zotero.MCP.getSidecarPath(), { ignoreAbsent: true });
-			await IOUtils.remove(PathUtils.join(Zotero.Profile.dir, 'tools.json'), { ignoreAbsent: true });
-		});
-		
-		it("should write tools.json into the profile", async function () {
-			await Zotero.MCP.install();
-			let tools = await IOUtils.readJSON(PathUtils.join(Zotero.Profile.dir, 'tools.json'));
-			assert.deepEqual(tools.tools, await Zotero.MCP.getTools());
-		});
-		
-		it("should write the port, and a launch command for this profile, to the profile", async function () {
-			await Zotero.MCP.install();
-			let sidecar = await IOUtils.readJSON(Zotero.MCP.getSidecarPath());
-			assert.equal(sidecar.version, 1);
-			assert.equal(sidecar.port, Zotero.Server.port);
-			assert.equal(sidecar.zoteroVersion, Zotero.version);
-			assert.isTrue(await IOUtils.exists(sidecar.launch.command), sidecar.launch.command);
-			assert.deepEqual(sidecar.launch.args.slice(-2), ['-profile', Zotero.Profile.dir]);
-		});
-		
-		it("should install the bundled binary when the build includes it", async function () {
-			let bundled = PathUtils.join(
-				Services.dirsvc.get('XREExeF', Ci.nsIFile).parent.path,
-				Zotero.MCP.BINARY_NAME
-			);
-			if (!await IOUtils.exists(bundled)) {
-				this.skip();
-			}
-			await Zotero.MCP.install();
-			let installed = PathUtils.join(binDir, Zotero.MCP.BINARY_NAME);
-			assert.equal((await IOUtils.stat(installed)).size, (await IOUtils.stat(bundled)).size);
-			if (!Zotero.isWin) {
-				assert.equal((await IOUtils.stat(installed)).permissions & 0o111, 0o111);
-			}
-		});
+	beforeEach(async function () {
+		binDir = await getTempDirectory();
+		sinon.stub(Zotero.MCP, 'getBinDir').returns(binDir);
+	});
+	
+	afterEach(async function () {
+		Zotero.MCP.getBinDir.restore();
+		await IOUtils.remove(Zotero.MCP.getSidecarPath(), { ignoreAbsent: true });
+		await IOUtils.remove(PathUtils.join(Zotero.Profile.dir, 'tools.json'), { ignoreAbsent: true });
+	});
+	
+	it("should write tools.json into the profile", async function () {
+		await Zotero.MCP.install();
+		let tools = await IOUtils.readJSON(PathUtils.join(Zotero.Profile.dir, 'tools.json'));
+		assert.deepEqual(tools.tools, await Zotero.MCP.getTools());
+	});
+	
+	it("should write the port, and a launch command for this profile, to the profile", async function () {
+		await Zotero.MCP.install();
+		let sidecar = await IOUtils.readJSON(Zotero.MCP.getSidecarPath());
+		assert.equal(sidecar.version, 1);
+		assert.equal(sidecar.port, Zotero.Server.port);
+		assert.equal(sidecar.zoteroVersion, Zotero.version);
+		assert.isTrue(await IOUtils.exists(sidecar.launch.command), sidecar.launch.command);
+		assert.deepEqual(sidecar.launch.args.slice(-2), ['-profile', Zotero.Profile.dir]);
+	});
+	
+	it("should install the bundled binary when the build includes it", async function () {
+		let bundled = PathUtils.join(
+			Services.dirsvc.get('XREExeF', Ci.nsIFile).parent.path,
+			Zotero.MCP.BINARY_NAME
+		);
+		if (!await IOUtils.exists(bundled)) {
+			this.skip();
+		}
+		await Zotero.MCP.install();
+		let installed = PathUtils.join(binDir, Zotero.MCP.BINARY_NAME);
+		assert.equal((await IOUtils.stat(installed)).size, (await IOUtils.stat(bundled)).size);
+		if (!Zotero.isWin) {
+			assert.equal((await IOUtils.stat(installed)).permissions & 0o111, 0o111);
+		}
 	});
 });
