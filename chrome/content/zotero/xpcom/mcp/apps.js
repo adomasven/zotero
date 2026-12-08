@@ -102,8 +102,11 @@ Zotero.MCP.Apps = new function () {
 		
 		let apps = [
 			{
+				// Chat is "claude-ai"; the local agent (18.35363 on Linux) is
+				// "local-agent-mode-<server name>"
 				id: 'claude-desktop',
 				clientNames: ['claude-ai'],
+				clientNamePrefixes: ['local-agent-mode-'],
 				name: 'Claude',
 				install: [
 					{ mac: 'Claude.app' },

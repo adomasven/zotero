@@ -35,7 +35,8 @@ describe("Zotero.MCP.Apps", function () {
 			assert.equal(Apps.getDisplayName('vscode-agent-host'), 'VS Code and Copilot CLI');
 			assert.equal(Apps.getDisplayName('copilot-cli'), 'VS Code and Copilot CLI');
 			assert.equal(Apps.getDisplayName('antigravity-cli'), 'Antigravity');
-			// Qwen Code's name includes the server's name
+			// Names that include the server's name
+			assert.equal(Apps.getDisplayName('local-agent-mode-zotero'), 'Claude');
 			assert.equal(Apps.getDisplayName('qwen-cli-mcp-client-my-zotero'), 'Qwen Code');
 			assert.equal(Apps.getDisplayName('some-agent'), 'some-agent');
 		});
