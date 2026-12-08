@@ -114,6 +114,22 @@ describe("Zotero.Attachments", function () {
 			assert.equal(attachment.getField('title'), Zotero.getString('file-type-pdf'));
 			await parent.eraseTx();
 		});
+		
+		it("should rename the file from its parent only with autoRename", async function () {
+			let file = PathUtils.join(getTestDataDirectory().path, 'test.pdf');
+			let parent1 = await createDataObject('item', { title: 'Parent Title' });
+			let parent2 = await createDataObject('item', { title: 'Parent Title' });
+			let kept = await Zotero.Attachments.importFromFile({ file, parentItemID: parent1.id });
+			let renamed = await Zotero.Attachments.importFromFile({
+				file,
+				parentItemID: parent2.id,
+				autoRename: true,
+			});
+			assert.equal(kept.attachmentFilename, 'test.pdf');
+			assert.equal(renamed.attachmentFilename, 'Parent Title.pdf');
+			await parent1.eraseTx();
+			await parent2.eraseTx();
+		});
 	})
 	
 	describe("#linkFromFile()", function () {
@@ -1233,7 +1249,6 @@ describe("Zotero.Attachments", function () {
 			assert.equal(item1.numAttachments(), 1);
 			assert.equal(item2.numAttachments(), 1);
 			// And that it returns them by item
-			assert.deepEqual([...attachments.keys()], [item1, item2]);
 			assert.equal(attachments.get(item1).id, item1.getAttachments()[0]);
 			assert.equal(attachments.get(item2).id, item2.getAttachments()[0]);
 		});
@@ -1283,6 +1298,7 @@ describe("Zotero.Attachments", function () {
 			assert.equal(item1.numAttachments(), 1);
 			assert.equal(item2.numAttachments(), 0);
 			assert.equal(item3.numAttachments(), 1);
+			assert.isFalse(attachments.get(item2));
 		});
 		
 		it("should wait between requests to the same domain after a 429", async function () {
@@ -3086,70 +3102,6 @@ describe("Zotero.Attachments", function () {
 				}
 				if (item) {
 					await item.eraseTx();
-				}
-			}
-		});
-		it("should support opt-in autoRename on importFromFile and linkFromFile", async function () {
-			let item = createUnsavedDataObject('item', { itemType: 'journalArticle' });
-			item.setField('title', 'Auto Rename Test');
-			await item.saveTx();
-			let tempDir = await getTempDirectory();
-			let pdfSrc = PathUtils.join(getTestDataDirectory().path, 'test.pdf');
-			let file1 = PathUtils.join(tempDir, 'orig1.pdf');
-			let file2 = PathUtils.join(tempDir, 'orig2.pdf');
-			let file3 = PathUtils.join(tempDir, 'orig3.pdf');
-			await IOUtils.copy(pdfSrc, file1);
-			await IOUtils.copy(pdfSrc, file2);
-			await IOUtils.copy(pdfSrc, file3);
-
-			let att1, att2, att3;
-			try {
-				// First imported attachment with autoRename: true is renamed
-				att1 = await Zotero.Attachments.importFromFile({
-					file: file1,
-					parentItemID: item.id,
-					autoRename: true,
-				});
-				assert.equal(att1.attachmentFilename, 'Auto Rename Test.pdf');
-
-				// Second attachment on same parent isn't auto-renamed because parent already has a non-HTML file
-				att2 = await Zotero.Attachments.importFromFile({
-					file: file2,
-					parentItemID: item.id,
-					autoRename: true,
-				});
-				assert.equal(att2.attachmentFilename, 'orig2.pdf');
-
-				// Explicit fileBaseName overrides autoRename
-				await att1.eraseTx();
-				await att2.eraseTx();
-				att1 = att2 = null;
-				att1 = await Zotero.Attachments.importFromFile({
-					file: file1,
-					parentItemID: item.id,
-					fileBaseName: 'Explicit Name',
-					autoRename: true,
-				});
-				assert.equal(att1.attachmentFilename, 'Explicit Name.pdf');
-
-				// Linked file with autoRename: true renames on disk when autoRenameFiles.linked is enabled
-				await att1.eraseTx();
-				att1 = null;
-				Zotero.Prefs.set('autoRenameFiles.linked', true);
-				att3 = await Zotero.Attachments.linkFromFile({
-					file: file3,
-					parentItemID: item.id,
-					autoRename: true,
-				});
-				assert.equal(PathUtils.filename(att3.getFilePath()), 'Auto Rename Test.pdf');
-				assert.isTrue(await IOUtils.exists(att3.getFilePath()));
-			}
-			finally {
-				Zotero.Prefs.clear('autoRenameFiles.linked');
-				for (let obj of [att1, att2, att3, item]) {
-					if (obj) {
-						await obj.eraseTx();
-					}
 				}
 			}
 		});

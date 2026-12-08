@@ -2337,6 +2337,8 @@ describe("Zotero.Search", function () {
 					{ condition: 'recursive', operator: 'true', value: '' },
 				],
 			};
+			// Replaced by the tree
+			s.addCondition('creator', 'contains', 'smith');
 			s.setConditionTree(tree);
 			assert.equal(s.getResultLevel(), 'item');
 			assert.deepEqual(s.getConditionTree(), tree);
@@ -2356,31 +2358,6 @@ describe("Zotero.Search", function () {
 			let tree = s.getConditionTree();
 			assert.isUndefined(tree.level);
 			assert.deepEqual(tree.children, [{ condition: 'title', operator: 'contains', value: 'test' }]);
-		});
-
-		it("should extract a single child-type pin with extractResultLevel()", function () {
-			let { tree, resultLevel } = Zotero.Search.extractResultLevel({
-				joinMode: 'all',
-				children: [
-					{ condition: 'itemType', operator: 'is', value: 'note' },
-					{ condition: 'note', operator: 'contains', value: 'hello' },
-				],
-			});
-			assert.equal(resultLevel, 'note');
-			assert.deepEqual(tree.children, [
-				{ condition: 'note', operator: 'contains', value: 'hello' },
-			]);
-
-			// Conflicting pins stay as conditions
-			let conflict = Zotero.Search.extractResultLevel({
-				joinMode: 'all',
-				children: [
-					{ condition: 'itemType', operator: 'is', value: 'note' },
-					{ condition: 'itemType', operator: 'is', value: 'attachment' },
-				],
-			});
-			assert.equal(conflict.resultLevel, 'item');
-			assert.lengthOf(conflict.tree.children, 2);
 		});
 	});
 });

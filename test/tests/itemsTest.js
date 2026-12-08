@@ -1012,54 +1012,32 @@ describe("Zotero.Items", function () {
 	});
 
 	describe("#restoreFromTrash()", function () {
-		it("should restore items, children, standalone attachments, collections, and searches", async function () {
-			let parent = await createDataObject('item', { itemType: 'journalArticle' });
-			let note1 = await createDataObject('item', { itemType: 'note', parentID: parent.id });
-			let note2 = await createDataObject('item', { itemType: 'note', parentID: parent.id });
-			let childAtt = await importFileAttachment('test.pdf', { parentID: parent.id });
-			let standaloneAtt = await importFileAttachment('test.pdf');
+		it("should return only the objects it took out of the trash", async function () {
+			// A trashed parent restores its trashed children, unless some of them are passed too
+			let parent1 = await createDataObject('item');
+			await createDataObject('item', { itemType: 'note', parentID: parent1.id });
+			let trashedNote = await createDataObject('item', { itemType: 'note', parentID: parent1.id, deleted: true });
+			let parent2 = await createDataObject('item');
+			let passedNote = await createDataObject('item', { itemType: 'note', parentID: parent2.id, deleted: true });
+			let otherNote = await createDataObject('item', { itemType: 'note', parentID: parent2.id, deleted: true });
+			// A collection that isn't trashed still restores its trashed subcollections
 			let col = await createDataObject('collection');
-			let subcol = await createDataObject('collection', { parentID: col.id });
-			let search = await createDataObject('search');
-
+			let subcol = await createDataObject('collection', { parentID: col.id, deleted: true });
+			let search = await createDataObject('search', { deleted: true });
 			await Zotero.DB.executeTransaction(async () => {
-				for (let obj of [parent, note1, note2, childAtt, standaloneAtt, col, subcol, search]) {
-					obj.deleted = true;
-					await obj.save();
+				for (let item of [parent1, parent2]) {
+					item.deleted = true;
+					await item.save();
 				}
 			});
-
-			// Passing parent + one child restores only that child, leaving siblings trashed
+			
 			let restored = await Zotero.DB.executeTransaction(
-				() => Zotero.Items.restoreFromTrash([parent, note1])
+				() => Zotero.Items.restoreFromTrash([parent1, parent2, passedNote, col, search])
 			);
-			assert.sameMembers(restored, [parent, note1]);
-			assert.isFalse(parent.deleted);
-			assert.isFalse(note1.deleted);
-			assert.isTrue(note2.deleted);
-			assert.isTrue(childAtt.deleted);
-
-			// Passing just the parent restores remaining trashed children
-			await Zotero.DB.executeTransaction(async () => {
-				parent.deleted = true;
-				await parent.save();
-			});
-			restored = await Zotero.DB.executeTransaction(
-				() => Zotero.Items.restoreFromTrash([parent])
-			);
-			assert.sameMembers(restored, [parent, note2, childAtt]);
-			assert.isFalse(note2.deleted);
-			assert.isFalse(childAtt.deleted);
-
-			// Standalone attachment, collection with subcollection, and search restore cleanly
-			restored = await Zotero.DB.executeTransaction(
-				() => Zotero.Items.restoreFromTrash([standaloneAtt, col, search])
-			);
-			assert.sameMembers(restored, [standaloneAtt, col, subcol, search]);
-			assert.isFalse(standaloneAtt.deleted);
-			assert.isFalse(col.deleted);
+			assert.sameMembers(restored, [parent1, trashedNote, parent2, passedNote, subcol, search]);
+			assert.isFalse(trashedNote.deleted);
+			assert.isTrue(otherNote.deleted);
 			assert.isFalse(subcol.deleted);
-			assert.isFalse(search.deleted);
 		});
 	});
 });

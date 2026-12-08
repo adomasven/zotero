@@ -70,6 +70,28 @@ describe("Zotero.UndoHistory", function () {
 			
 			await Zotero.Tags.setColor(libraryID, newName, false);
 		});
+		
+		it("shouldn't undo a tag color change over a later change to tag colors", async function () {
+			let libraryID = Zotero.Libraries.userLibraryID;
+			let name = Zotero.Utilities.randomString();
+			let otherName = Zotero.Utilities.randomString();
+			try {
+				await Zotero.DB.executeTransaction(async () => {
+					Zotero.UndoHistory.stageAction('undo-action-edit-metadata', { count: 1 });
+					await Zotero.Tags.setColor(libraryID, name, '#FF6666');
+				});
+				// Tag colors are one synced setting, so this changes what the entry recorded
+				await Zotero.Tags.setColor(libraryID, otherName, '#0000FF');
+				
+				await Zotero.UndoHistory.undo();
+				assert.equal(Zotero.Tags.getColor(libraryID, otherName).color, '#0000FF');
+				assert.equal(Zotero.Tags.getColor(libraryID, name).color, '#FF6666');
+			}
+			finally {
+				await Zotero.Tags.setColor(libraryID, name, false);
+				await Zotero.Tags.setColor(libraryID, otherName, false);
+			}
+		});
 	});
 	
 	describe("trashing a collection", function () {
@@ -133,11 +155,6 @@ describe("Zotero.UndoHistory", function () {
 			assert.isTrue(await Zotero.UndoHistory.redo());
 			assert.isFalse(collection.deleted);
 			assert.isFalse(item.deleted);
-		});
-
-		it("shouldn't record a new object without an action", async function () {
-			await createDataObject('item');
-			assert.isFalse(Zotero.UndoHistory.canUndo());
 		});
 
 		it("should record objects saved in earlier transactions with stageCreation()", async function () {

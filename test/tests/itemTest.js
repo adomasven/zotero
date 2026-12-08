@@ -353,8 +353,10 @@ describe("Zotero.Item", function () {
 
 		it("should report moved fields, removed fields, and changed creator types", function () {
 			var item = new Zotero.Item('journalArticle');
-			item.setField('title', 'Same Value');
+			item.setField('title', 'Article Title');
+			// The same value in an unchanged field, so moves can't be guessed by value
 			item.setField('publicationTitle', 'Same Value');
+			item.setField('series', 'Same Value');
 			item.setField('issue', '4');
 			item.setField('journalAbbreviation', 'J. Test');
 			item.setCreators([
@@ -374,8 +376,9 @@ describe("Zotero.Item", function () {
 					{ index: 1, from: 'reviewedAuthor', to: 'contributor' },
 				],
 			});
-			assert.equal(item.getField('title'), 'Same Value');
+			assert.equal(item.getField('title'), 'Article Title');
 			assert.equal(item.getField('proceedingsTitle'), 'Same Value');
+			assert.equal(item.getField('series'), 'Same Value');
 			assert.equal(item.getField('issue'), '4');
 		});
 
