@@ -154,6 +154,37 @@ describe("Zotero.MCP.Permissions", function () {
 		assert.isFalse(Permissions.isGranted('cursor-vscode', Permissions.EDIT_LIBRARY, item.libraryID));
 	});
 	
+	it("should merge an app stored under a name Zotero learned later into the app", function () {
+		let libraryID = item.libraryID;
+		let later = Date.now() + 60 * 60 * 1000;
+		// Stored by a Zotero that didn't know these names
+		Zotero.Prefs.set('mcp.clients', JSON.stringify({
+			apps: { pi: { lastSeen: 2000, grants: { [`delete:${libraryID}`]: { until: 1 } } } },
+			clients: {
+				pi: {
+					lastSeen: 1000,
+					grants: {
+						[`editLibrary:${libraryID}`]: { until: null },
+						[`delete:${libraryID}`]: { until: later },
+					},
+				},
+				'some-agent': { lastSeen: 3000, grants: {} },
+			},
+		}));
+		
+		let clients = Permissions.getClients();
+		assert.deepEqual(clients.map(c => [c.clientID, c.app?.id ?? null, c.lastSeen]), [
+			['some-agent', null, 3000],
+			['pi', 'pi', 2000],
+		]);
+		assert.isTrue(Permissions.isGranted('pi', Permissions.EDIT_LIBRARY, libraryID));
+		assert.isTrue(Permissions.isGranted('pi', Permissions.DELETE, libraryID));
+		// Saved, so forgetting the app doesn't bring the old entry back
+		assert.notProperty(JSON.parse(Zotero.Prefs.get('mcp.clients')).clients, 'pi');
+		Permissions.forgetClient('pi');
+		assert.deepEqual(Permissions.getClients().map(c => c.clientID), ['some-agent']);
+	});
+	
 	it("should cancel calls waiting for permission when MCP is turned off", async function () {
 		let call = addTag('a');
 		let win = await getDialog();

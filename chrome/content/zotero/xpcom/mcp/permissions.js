@@ -370,7 +370,39 @@ Zotero.MCP.Permissions = new function () {
 		}
 		data.apps ??= {};
 		data.clients ??= {};
+		if (adoptKnownClients(data)) {
+			save(data);
+		}
 		return data;
+	}
+	
+	/**
+	 * Move apps stored under their name into their known app, for names Zotero learned after
+	 * they first called (a newer Zotero, or an app that started using another name), so each
+	 * app has one entry and one set of grants
+	 *
+	 * @return {Boolean} Whether anything moved
+	 */
+	function adoptKnownClients(data) {
+		let moved = false;
+		for (let [name, entry] of Object.entries(data.clients)) {
+			let app = Zotero.MCP.Apps.getForClient(name);
+			if (!app) continue;
+			let target = data.apps[app.id] ??= { lastSeen: 0, grants: {} };
+			target.lastSeen = Math.max(target.lastSeen || 0, entry.lastSeen || 0);
+			for (let [key, grant] of Object.entries(entry.grants || {})) {
+				let existing = target.grants[key];
+				// Permanent (null) beats temporary; of two temporary, the later one
+				if (!existing
+						|| existing.until !== null
+						&& (grant.until === null || grant.until > existing.until)) {
+					target.grants[key] = grant;
+				}
+			}
+			delete data.clients[name];
+			moved = true;
+		}
+		return moved;
 	}
 	
 	function save(data) {
