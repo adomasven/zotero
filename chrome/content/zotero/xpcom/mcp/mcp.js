@@ -28,15 +28,18 @@
 MCP (Model Context Protocol) support, so AI apps can use the library.
 
 AI apps launch zotero-mcp-stdio (https://github.com/zotero/zotero-mcp-stdio), a small stdio
-MCP server bundled with Zotero. It serves the tool list from tools.json next to it and forwards
-each tool call to the /mcp endpoint of the running Zotero (mcp/server.js).
+MCP server bundled with Zotero. It serves the tool list from tools.json in the profile of the
+running Zotero, or of the default profile, and forwards each tool call to the /mcp endpoint of
+the running Zotero (mcp/server.js).
 
 On every launch, while MCP is enabled, Zotero:
 
-- copies the bundled binary and resource://zotero/mcp/tools.json to a stable per-user directory
-  (getBinDir()), so AI app configurations keep working when the app is moved or updated
+- copies the bundled binary to a stable per-user directory (getBinDir()), so AI app
+  configurations keep working when the app is moved or updated
+- writes resource://zotero/mcp/tools.json into the profile directory, so Zotero versions using
+  different profiles each have their own tools
 - writes zotero-mcp.json into the profile directory, telling the binary which port to use and
-  how to start Zotero when it isn't running
+  how to start Zotero in this profile when it isn't running
 
 */
 
@@ -153,7 +156,8 @@ Zotero.MCP = new function () {
 	};
 	
 	/**
-	 * Copy the binary and tools.json into the bin directory and write the sidecar file
+	 * Copy the binary into the bin directory, and write tools.json and the sidecar file into
+	 * the profile
 	 */
 	this.install = async function () {
 		let binDir = this.getBinDir();
@@ -168,8 +172,8 @@ Zotero.MCP = new function () {
 				await copyIfChanged(bundledBinary, this.getBinaryPath(), { executable: true });
 			}
 			catch (e) {
-				// On Windows, a running copy can't be replaced. The binary holds no Zotero
-				// logic, so the old one keeps working with the new tools.json.
+				// On Windows, a running copy can't be replaced. It's replaced on a later
+				// launch.
 				Zotero.logError(e);
 			}
 		}
@@ -177,7 +181,7 @@ Zotero.MCP = new function () {
 			Zotero.debug(`MCP: ${bundledBinary} not found -- not installing zotero-mcp-stdio`, 2);
 		}
 		await writeIfChanged(
-			PathUtils.join(binDir, 'tools.json'),
+			PathUtils.join(Zotero.Profile.dir, 'tools.json'),
 			await Zotero.File.getContentsFromURLAsync(TOOLS_URL)
 		);
 		await this.writeSidecar();
@@ -316,19 +320,21 @@ Zotero.MCP = new function () {
 	 */
 	function getLaunchCommand() {
 		let exe = Services.dirsvc.get('XREExeF', Ci.nsIFile).path;
+		// zotero-mcp-stdio uses this profile's sidecar, so it starts Zotero in this profile
+		let profileArgs = ['-profile', Zotero.Profile.dir];
 		if (Zotero.isMac) {
 			// Zotero.app/Contents/MacOS/zotero
-			return { command: '/usr/bin/open', args: ['-a', PathUtils.parent(exe, 3)] };
+			return { command: '/usr/bin/open', args: ['-a', PathUtils.parent(exe, 3), '--args', ...profileArgs] };
 		}
 		if (Zotero.isLinux) {
 			// The tarball's launcher script, which sets up the environment for zotero-bin
 			let script = PathUtils.join(PathUtils.parent(exe), 'zotero');
 			let file = Zotero.File.pathToFile(script);
 			if (file.exists() && file.path != exe) {
-				return { command: script, args: [] };
+				return { command: script, args: profileArgs };
 			}
 		}
-		return { command: exe, args: [] };
+		return { command: exe, args: profileArgs };
 	}
 	
 	async function copyIfChanged(source, target, { executable }) {

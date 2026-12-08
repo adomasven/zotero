@@ -154,21 +154,23 @@ describe("Zotero.Server.MCP", function () {
 		afterEach(async function () {
 			Zotero.MCP.getBinDir.restore();
 			await IOUtils.remove(Zotero.MCP.getSidecarPath(), { ignoreAbsent: true });
+			await IOUtils.remove(PathUtils.join(Zotero.Profile.dir, 'tools.json'), { ignoreAbsent: true });
 		});
 		
-		it("should copy tools.json next to the binary", async function () {
+		it("should write tools.json into the profile", async function () {
 			await Zotero.MCP.install();
-			let tools = await IOUtils.readJSON(PathUtils.join(binDir, 'tools.json'));
+			let tools = await IOUtils.readJSON(PathUtils.join(Zotero.Profile.dir, 'tools.json'));
 			assert.deepEqual(tools.tools, await Zotero.MCP.getTools());
 		});
 		
-		it("should write the port and launch command to the profile", async function () {
+		it("should write the port, and a launch command for this profile, to the profile", async function () {
 			await Zotero.MCP.install();
 			let sidecar = await IOUtils.readJSON(Zotero.MCP.getSidecarPath());
 			assert.equal(sidecar.version, 1);
 			assert.equal(sidecar.port, Zotero.Server.port);
 			assert.equal(sidecar.zoteroVersion, Zotero.version);
 			assert.isTrue(await IOUtils.exists(sidecar.launch.command), sidecar.launch.command);
+			assert.deepEqual(sidecar.launch.args.slice(-2), ['-profile', Zotero.Profile.dir]);
 		});
 		
 		it("should install the bundled binary when the build includes it", async function () {
