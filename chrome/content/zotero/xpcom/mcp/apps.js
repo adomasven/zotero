@@ -92,6 +92,8 @@ Zotero.MCP.Apps = new function () {
 		let piHome = env('PI_CODING_AGENT_DIR') || join('.pi', 'agent');
 		let opencodeHome = env('OPENCODE_CONFIG_DIR')
 			|| PathUtils.join(env('XDG_CONFIG_HOME') || join('.config'), 'opencode');
+		let kiloHome = env('KILO_CONFIG_DIR')
+			|| PathUtils.join(env('XDG_CONFIG_HOME') || join('.config'), 'kilo');
 		let zedHome = Zotero.isWin
 			? PathUtils.join(appData, 'Zed')
 			: Zotero.isMac
@@ -305,6 +307,28 @@ Zotero.MCP.Apps = new function () {
 				config: [
 					PathUtils.join(opencodeHome, 'opencode.json'),
 					PathUtils.join(opencodeHome, 'opencode.jsonc'),
+				],
+				format: 'json',
+				key: 'mcp',
+				entry: command => ({ type: 'local', command: [command] }),
+			},
+			{
+				// A fork of opencode. The VS Code extension and JetBrains plugin run its CLI,
+				// so they share this configuration and name.
+				id: 'kilo-code',
+				clientNames: ['kilo'],
+				name: 'Kilo Code',
+				install: [
+					{ exe: 'kilo' },
+					{ path: join('.kilo', 'bin') },
+					{ editorExtension: 'kilocode.kilo-code' },
+				],
+				// The first that exists, as `kilo mcp add` picks. Kilo reads all of them.
+				config: [
+					PathUtils.join(kiloHome, 'kilo.jsonc'),
+					PathUtils.join(kiloHome, 'kilo.json'),
+					PathUtils.join(kiloHome, 'opencode.jsonc'),
+					PathUtils.join(kiloHome, 'opencode.json'),
 				],
 				format: 'json',
 				key: 'mcp',
