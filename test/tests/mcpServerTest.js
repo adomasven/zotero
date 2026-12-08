@@ -92,6 +92,7 @@ describe("Zotero.Server.MCP", function () {
 				assert.equal(result.resultType, 'complete');
 				assert.notOk(result.isError);
 				assert.equal(result.structuredContent.zoteroVersion, Zotero.version);
+				assert.equal(result.structuredContent.profile.path, Zotero.Profile.dir);
 			});
 			
 			it("should report arguments that don't match the input schema as a tool error", async function () {

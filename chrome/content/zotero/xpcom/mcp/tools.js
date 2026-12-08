@@ -55,9 +55,12 @@ Zotero.MCP.Tools = new function () {
 	//
 	
 	/**
-	 * Zotero's version, the libraries, and the permissions the app has been granted
+	 * Zotero's version and profile, the libraries, and the permissions the app has been granted
 	 */
 	this.status = async function (_args, { clientID }) {
+		// Null for a profile started by path that isn't in profiles.ini
+		let { currentProfile } = Cc['@mozilla.org/toolkit/profile-service;1']
+			.getService(Ci.nsIToolkitProfileService);
 		let libraries = Zotero.Libraries.getAll().map(library => ({
 			libraryID: library.libraryID,
 			type: library.libraryType,
@@ -66,6 +69,7 @@ Zotero.MCP.Tools = new function () {
 		}));
 		return Zotero.MCP.jsonResult({
 			zoteroVersion: Zotero.version,
+			profile: { name: currentProfile?.name, path: Zotero.Profile.dir },
 			client: clientID,
 			libraries,
 			// Reading needs no permission. Other actions ask the user unless granted here.
